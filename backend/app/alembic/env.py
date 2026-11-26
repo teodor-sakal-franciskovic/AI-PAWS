@@ -23,6 +23,7 @@ from app.models.course import Course  # noqa
 from app.models.course_group import CourseGroup  # noqa
 from app.models.course_instructor import CourseInstructor  # noqa
 from app.models.course_submission_language import CourseSubmissionLanguage  # noqa
+from app.models.faculty import Faculty  # noqa
 from app.models.feedback import Feedback  # noqa
 from app.models.fulfillment import Fulfillment  # noqa
 from app.models.group import Group  # noqa
@@ -37,6 +38,7 @@ from app.models.submission import Submission  # noqa
 from app.models.submission_mode import SubmissionMode  # noqa
 from app.models.user import User  # noqa
 from app.models.user_course_points import UserCoursePoints  # noqa
+from app.models.user_faculty import UserFaculty  # noqa
 
 # target_metadata = mymodel.Base.metadata
 target_metadata = [

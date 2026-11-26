@@ -64,6 +64,7 @@ def register(
                     "name": "John",
                     "surname": "Padilla",
                     "role_id": 2,
+                    "faculty_ids": [1],
                 }
             ]
         ),
@@ -150,10 +151,11 @@ def deactivate_user_endpoint(
 @router.post("/batch", tags=["users"], status_code=status.HTTP_201_CREATED)
 def create_users_batch(
     role: Annotated[Role, Depends(require_role("Instructor"))],
+    current_user: Annotated[User, Depends(get_current_active_user)],
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
 ):
-    batch_users(file, db)
+    batch_users(file, current_user.id, db)
     return JSONResponse(
         status_code=status.HTTP_201_CREATED,
         content=GenericResponse(

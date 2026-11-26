@@ -1,18 +1,23 @@
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from ..models.faculty import Faculty
 from ..models.user import User
 
 
 def search_students(
     db: Session,
     role_id: int,
+    faculty_ids: list[int],
     email: str | None = None,
     name: str | None = None,
     surname: str | None = None,
     faculty: str | None = None,
     index: str | None = None,
 ) -> list[User]:
-    query = db.query(User).filter(User.role_id == role_id)
+    query = db.query(User).filter(
+        User.role_id == role_id, User.faculties.any(Faculty.id.in_(faculty_ids))
+    )
 
     if email:
         query = query.filter(User.email.ilike(f"%{email}%"))
@@ -21,7 +26,14 @@ def search_students(
     if surname:
         query = query.filter(User.surname.ilike(f"%{surname}%"))
     if faculty:
-        query = query.filter(User.faculty.ilike(f"%{faculty}%"))
+        query = query.filter(
+            User.faculties.any(
+                or_(
+                    Faculty.short_name.ilike(f"%{faculty}%"),
+                    Faculty.name.ilike(f"%{faculty}%"),
+                )
+            )
+        )
     if index:
         query = query.filter(User.index.ilike(f"%{index}%"))
 

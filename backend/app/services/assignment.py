@@ -72,7 +72,10 @@ def _build_submission_response(db: Session, submission: Submission):
 
 
 def _student_status(
-    assignment: Assignment, submission: Submission | None, submission_mode: str
+    assignment: Assignment,
+    submission: Submission | None,
+    submission_mode: str,
+    now: datetime | None = None,
 ) -> str:
     if not submission:
         return StudentAssignmentStatus.NOT_SUBMITTED.value
@@ -82,7 +85,7 @@ def _student_status(
         return StudentAssignmentStatus.COMPLETED.value
     if submission.graded:
         return StudentAssignmentStatus.GRADED.value
-    if assignment.end_date < datetime.now(timezone.utc).replace(tzinfo=None):
+    if assignment.end_date < (now or datetime.now(timezone.utc).replace(tzinfo=None)):
         return StudentAssignmentStatus.NOT_GRADED.value
     return StudentAssignmentStatus.IN_GRADING.value
 

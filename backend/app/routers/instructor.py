@@ -11,6 +11,7 @@ from ..models.user import User
 from ..schemas.instructor import InstructorDashboardResponse
 from ..schemas.response import GenericResponse
 from ..schemas.user import UserSummaryResponse
+from ..services.faculty import get_instructor_faculties
 from ..services.instructor import get_instructor_dashboard
 from ..services.user import retrieve_instructors
 
@@ -35,6 +36,22 @@ def retrieve_instructors_endpoint(
                 UserSummaryResponse.model_validate(instructor).model_dump(mode="json")
                 for instructor in instructors
             ],
+        ).model_dump(),
+    )
+
+
+@router.get("/me/faculties", response_model=GenericResponse)
+def retrieve_my_faculties_endpoint(
+    role: Annotated[Role, Depends(require_role("Instructor"))],
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    db: Session = Depends(get_db),
+):
+    faculties = get_instructor_faculties(db, current_user.id)
+    return JSONResponse(
+        status_code=200,
+        content=GenericResponse(
+            message="Successfully retrieved your faculties.",
+            data=[f.model_dump(mode="json") for f in faculties],
         ).model_dump(),
     )
 

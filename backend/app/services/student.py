@@ -5,7 +5,9 @@ from passlib.context import CryptContext
 from sqlalchemy.orm import Session
 
 from ..exceptions import ApiError
+from ..models.faculty import Faculty
 from ..models.user import User
+from ..repository.faculty import retrieve_for_user as retrieve_faculties_for_user
 from ..repository.role import retrieve_by_name as retrieve_role_by_name
 from ..repository.student import (
     retrieve_existing_emails,
@@ -24,7 +26,9 @@ EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def _validate_batch(
-    students: list[StudentBatchItem], db: Session
+    students: list[StudentBatchItem],
+    db: Session,
+    allowed_faculties: dict[int, Faculty],
 ) -> list[StudentBatchErrorItem]:
     errors: list[StudentBatchErrorItem] = []
 
@@ -38,6 +42,16 @@ def _validate_batch(
                     field="email",
                     code="STUDENT_EMAIL_INVALID",
                     message="Email address is not valid.",
+                )
+            )
+
+        if student.faculty_id not in allowed_faculties:
+            errors.append(
+                StudentBatchErrorItem(
+                    row_number=row_number,
+                    field="faculty_id",
+                    code="STUDENT_FACULTY_NOT_ALLOWED",
+                    message="You can't register students for this faculty.",
                 )
             )
 
@@ -105,7 +119,8 @@ def register_students(
             f"A batch can contain at most {BATCH_MAX_SIZE} students.",
         )
 
-    errors = _validate_batch(students, db)
+    allowed_faculties = {f.id: f for f in retrieve_faculties_for_user(db, created_by)}
+    errors = _validate_batch(students, db, allowed_faculties)
     if errors:
         raise ApiError(
             400,
@@ -127,7 +142,7 @@ def register_students(
             password=hashed_password,
             name=student.name,
             surname=student.surname,
-            faculty=student.faculty,
+            faculties=[allowed_faculties[student.faculty_id]],
             index=student.index,
             role_id=student_role.id,
             created_by=created_by,
@@ -135,7 +150,7 @@ def register_students(
         created.append((user, raw_password))
 
     try:
-        db.bulk_save_objects([user for user, _ in created])
+        db.add_all([user for user, _ in created])
         db.commit()
     except Exception as e:
         db.rollback()
@@ -147,7 +162,8 @@ def register_students(
 
     logger.info(f"{len(created)} students registered successfully")
     email_jobs = [
-        (user.name, user.email, raw_password) for user, raw_password in created
+        (student.name, student.email, raw_password)
+        for student, (_, raw_password) in zip(students, created)
     ]
     return len(created), email_jobs
 
@@ -167,6 +183,7 @@ def send_batch_registration_emails(email_jobs: list[tuple[str, str, str]]) -> No
 
 def search_students_service(
     db: Session,
+    instructor_id: int,
     email: str | None,
     name: str | None,
     surname: str | None,
@@ -177,5 +194,8 @@ def search_students_service(
     if not student_role:
         raise ApiError(500, "INTERNAL_SERVER_ERROR", "Student role not found.")
 
-    items = search_students(db, student_role.id, email, name, surname, faculty, index)
+    faculty_ids = [f.id for f in retrieve_faculties_for_user(db, instructor_id)]
+    items = search_students(
+        db, student_role.id, faculty_ids, email, name, surname, faculty, index
+    )
     return [GroupStudentResponse.model_validate(u) for u in items]

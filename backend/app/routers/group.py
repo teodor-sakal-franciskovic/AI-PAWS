@@ -161,10 +161,11 @@ def retrieve_students_in_group_endpoint(
 def import_students_into_group_endpoint(
     group_id: int,
     role: Annotated[Role, Depends(require_role("Instructor"))],
+    current_user: Annotated[User, Depends(get_current_active_user)],
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
 ):
-    imported = import_students_into_group(db, group_id, file)
+    imported = import_students_into_group(db, group_id, file, current_user.id)
     return JSONResponse(
         status_code=status.HTTP_201_CREATED,
         content=GenericResponse(

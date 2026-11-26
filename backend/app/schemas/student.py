@@ -5,7 +5,7 @@ class StudentBatchItem(BaseModel):
     name: str
     surname: str
     email: str
-    faculty: str
+    faculty_id: int
     index: str
 
     @field_validator("name", "surname", mode="after")

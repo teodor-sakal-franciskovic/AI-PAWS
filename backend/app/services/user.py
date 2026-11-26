@@ -10,6 +10,7 @@ from ..models.group_student import GroupStudent
 from ..models.role import Role
 from ..models.submission import Submission
 from ..models.user import User
+from ..repository.faculty import retrieve_by_ids as retrieve_faculties_by_ids
 from ..repository.group import retrieve_course_id_for_group
 from ..repository.role import (
     retrieve_by_id as retrieve_role_by_id,
@@ -38,11 +39,28 @@ from ..utils.db import add, commit_and_refresh
 from ..utils.email import get_email_body, send_email
 from ..utils.logger import logger
 from ..utils.user import create_user_response, group_submission_data
+from .faculty import resolve_batch_faculties
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 BATCH_REQUIRED_COLUMNS = {"Ime", "Prezime", "Email", "Grupa", "Indeks", "Asistent"}
 GROUP_BATCH_REQUIRED_COLUMNS = {"Ime", "Prezime", "Email", "Indeks", "Asistent"}
+
+
+def _faculties_for_new_user(db: Session, faculty_ids: list[int], role_name: str):
+    unique_ids = set(faculty_ids)
+    faculties = retrieve_faculties_by_ids(db, list(unique_ids))
+    if len(faculties) != len(unique_ids):
+        raise HTTPException(status_code=400, detail="Unknown faculty ID.")
+    if role_name == "Instructor" and not faculties:
+        raise HTTPException(
+            status_code=400, detail="An instructor needs at least one faculty."
+        )
+    if role_name == "Student" and len(faculties) != 1:
+        raise HTTPException(
+            status_code=400, detail="A student needs exactly one faculty."
+        )
+    return faculties
 
 
 def create_user(user: UserCreate, db: Session):
@@ -57,6 +75,7 @@ def create_user(user: UserCreate, db: Session):
             status_code=400,
             detail=f"User with email address {user.email} already exists",
         )
+    faculties = _faculties_for_new_user(db, user.faculty_ids, role.name)
     try:
         db_user = User(
             email=user.email,
@@ -64,6 +83,7 @@ def create_user(user: UserCreate, db: Session):
             name=user.name,
             surname=user.surname,
             role_id=user.role_id,
+            faculties=faculties,
         )
         add(db, db_user)
         commit_and_refresh(db, db_user)
@@ -166,10 +186,12 @@ def _parse_batch_csv(file: UploadFile, required_columns: set) -> pd.DataFrame:
     return df
 
 
-def _create_batch_user_objects(df: pd.DataFrame, role: Role) -> list[tuple[User, dict]]:
+def _create_batch_user_objects(
+    df: pd.DataFrame, role: Role, faculties: list
+) -> list[tuple[User, dict]]:
     users = []
     logger.info("Creating student objects...")
-    for _, row in df.iterrows():
+    for (_, row), faculty in zip(df.iterrows(), faculties):
         raw_password = secrets.token_urlsafe(12)
         hashed_password = pwd_context.hash(raw_password)
         user = User(
@@ -179,6 +201,7 @@ def _create_batch_user_objects(df: pd.DataFrame, role: Role) -> list[tuple[User,
             surname=row["Prezime"],
             role_id=role.id,
             index=row["Indeks"],
+            faculties=[faculty],
         )
         users.append((user, {"row": row, "raw_password": raw_password}))
     return users
@@ -186,7 +209,7 @@ def _create_batch_user_objects(df: pd.DataFrame, role: Role) -> list[tuple[User,
 
 def _persist_batch_users(db: Session, users: list[tuple[User, dict]]) -> None:
     try:
-        db.bulk_save_objects([user for user, _ in users], return_defaults=True)
+        db.add_all([user for user, _ in users])
         db.commit()
     except Exception as e:
         db.rollback()
@@ -196,7 +219,7 @@ def _persist_batch_users(db: Session, users: list[tuple[User, dict]]) -> None:
         )
 
 
-def batch_users(file: UploadFile, db: Session):
+def batch_users(file: UploadFile, instructor_id: int, db: Session):
     df = _parse_batch_csv(file, BATCH_REQUIRED_COLUMNS)
 
     student_role = retrieve_role_by_name(db, "Student")
@@ -213,7 +236,8 @@ def batch_users(file: UploadFile, db: Session):
             )
         course_id_by_group[group_id] = course_id
 
-    users = _create_batch_user_objects(df, student_role)
+    faculties = resolve_batch_faculties(db, df, instructor_id)
+    users = _create_batch_user_objects(df, student_role, faculties)
     _persist_batch_users(db, users)
 
     try:
@@ -239,7 +263,7 @@ def batch_users(file: UploadFile, db: Session):
 
 
 def batch_users_for_group(
-    file: UploadFile, group_id: int, course_id: int, db: Session
+    file: UploadFile, group_id: int, course_id: int, instructor_id: int, db: Session
 ) -> int:
     df = _parse_batch_csv(file, GROUP_BATCH_REQUIRED_COLUMNS)
 
@@ -247,7 +271,8 @@ def batch_users_for_group(
     if not student_role:
         raise HTTPException(status_code=404, detail="Student role not found")
 
-    users = _create_batch_user_objects(df, student_role)
+    faculties = resolve_batch_faculties(db, df, instructor_id)
+    users = _create_batch_user_objects(df, student_role, faculties)
     _persist_batch_users(db, users)
 
     for user, _ in users:

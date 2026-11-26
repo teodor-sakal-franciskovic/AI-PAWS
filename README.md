@@ -455,8 +455,10 @@ data part is None, only the message gets returned.
     "name": "Name",
     "surname": "Surname",
     "role_id": 2,
+    "faculty_ids": [1, 2]
 }
 ```
+- `faculty_ids` come from `GET /faculties`. An instructor needs at least one, a student exactly one; otherwise `400`.
 
 #### `PUT /password`
 ```json
@@ -477,6 +479,7 @@ A csv file is expected, with the following header columns:
 - Asistent.
 
 ```
+- Optional column `Fakultet`: the short name of one of the uploading instructor's faculties (see `GET /instructors/me/faculties`). It may be left out or empty only if the instructor has exactly one faculty, which is then used. The same applies to `POST /groups/{group_id}/students/batch`.
 
 #### `POST /batch`
 ```
@@ -1061,8 +1064,10 @@ Content-Disposition: attachment; filename="assignment-201-submissions.zip"
 - `PUT` only: `404 Not Found`, code `FINAL_EVALUATION_NOT_FOUND`, if the submission hasn't been graded yet (use `POST`).
 #### `GET /{course_id}/students/unassigned`
 - Same shape as `GET /{course_id}/students/mine` above, but the unassigned pool — aggregated across every group linked to this course.
+- Only students of the logged-in instructor's faculties are returned.
 - `404 Not Found`, code `COURSE_NOT_FOUND`.
 #### `GET /{course_id}/students/available-for-group`
+- Only students of the logged-in instructor's faculties are returned.
 - Same item shape as `GET /{course_id}/students/mine` above (`id`, `name`, `surname`, `email`, `index`, `faculty`, `is_active`).
 - `excluded_ids` is an optional single query param holding a comma-separated list of ids (`?excluded_ids=57,61`)
 - `404 Not Found`, code `COURSE_NOT_FOUND`.
@@ -1365,6 +1370,7 @@ Content-Disposition: attachment; filename="assignment-201-submissions.zip"
 |--------|---------------------------|-----------------------------------------------|----------------------------------------------|
 | GET    | `/`            | Retrieval of all active users with the Instructor role           | Used to populate the instructor picker on the course creation screen                            |
 | GET    | `/me/dashboard`            | Retrieval of the logged-in instructor's grading overview: totals, plus per-course student and evaluative submission counts           | Instructor's dashboard / home screen                            |
+| GET    | `/me/faculties`            | Retrieval of the faculties the logged-in instructor can register students for           | Faculty select on the student registration screen                            |
 
 ### Return Value Examples
 #### `GET /`
@@ -1420,6 +1426,26 @@ Content-Disposition: attachment; filename="assignment-201-submissions.zip"
 - `longest_waiting_days` is the age, in whole days, of the oldest ungraded submission, counted from when it was submitted. It's `0` if nothing is waiting, or if the oldest one was submitted less than a day ago.
 - `summary.enrollments_count` is the sum of `student_count` over all `courses`, so a student on two courses counts twice. `summary.active_course_count` is the number of `courses`. `summary.ungraded_submissions_count` is the total across `courses`, and `summary.longest_waiting_days` is the highest value across them.
 - `401 Unauthorized`, code `UNAUTHORIZED`, if not logged in or the logged-in user isn't an instructor.
+#### `GET /me/faculties`
+```json
+[
+  { "id": 1, "short_name": "FTN", "name": "Fakultet tehničkih nauka" },
+  { "id": 2, "short_name": "PMF", "name": "Prirodno-matematički fakultet" }
+]
+```
+- Sorted by `name`. Usually one faculty; the array allows for instructors working at several.
+- `401` `UNAUTHORIZED` (missing/invalid token, or not an instructor), `500` `INTERNAL_SERVER_ERROR`, `503` `SERVICE_UNAVAILABLE`.
+
+## /faculties
+### Brief Summary
+| Method | Path                      | Description                                   | FE Usage                                 |
+|--------|---------------------------|-----------------------------------------------|----------------------------------------------|
+| GET    | `/`            | Retrieval of all predefined faculties / organisational units (instructors only)           | Faculty multi-select when creating an instructor                            |
+
+### Return Value Examples
+#### `GET /`
+- Same item shape and order as `GET /instructors/me/faculties`.
+- Faculties are predefined by database migrations; there are no endpoints to create or change them.
 
 ## /students
 - Registration is now a standalone step, separate from group creation — a registered student has no group and no assigned instructor until later steps (`POST /groups/` and `PUT /courses/{course_id}/students/mine`).
@@ -1428,6 +1454,8 @@ Content-Disposition: attachment; filename="assignment-201-submissions.zip"
 |--------|---------------------------|-----------------------------------------------|----------------------------------------------|
 | POST   | `/batch`            | Bulk registration of students from a JSON list (built from manual entry, CSV/Excel import, or a clipboard paste — the FE normalizes all of those to the same JSON shape before sending)           | Student registration screen            |
 | GET    | `/search?email=&name=&surname=&faculty=&index=`            | Filterable search over registered students. Returns the full matching list, unpaginated (by design — the FE table handles filtering/sorting/pagination client-side)           | "Find my students" screen when building a group — filter by faculty/index/etc. before adding to a group            |
+| GET    | `/me/dashboard?urgent_deadline_days=3`            | The logged-in student's overview: counts, urgent and awaiting assignments, running courses           | Student home page            |
+| GET    | `/me/assignments/current/evaluative`            | The logged-in student's evaluative assignments with rules, status and grades           | "Current assignments", "Evaluative assignments" tab            |
 
 ### Body Examples
 #### `POST /batch`
@@ -1438,14 +1466,14 @@ Content-Disposition: attachment; filename="assignment-201-submissions.zip"
       "name": "Ana",
       "surname": "Nadj",
       "email": "ana@gmail.com",
-      "faculty": "FTN",
+      "faculty_id": 1,
       "index": "00100"
     },
     {
       "name": "Pera",
       "surname": "Kis",
       "email": "pera@gmail.com",
-      "faculty": "FTN",
+      "faculty_id": 1,
       "index": "00101"
     }
   ]
@@ -1453,7 +1481,7 @@ Content-Disposition: attachment; filename="assignment-201-submissions.zip"
 ```
 - All 5 fields are required per student.
 - `students` must contain between 1 and 500 entries.
-- `faculty` is a free-text field.
+- `faculty_id` must be one of the logged-in instructor's faculties (`GET /instructors/me/faculties`).
 - Processing is atomic: if any student in the batch fails validation, nothing in the batch is registered.
 - Credential emails are sent as a background task after the response is returned — the request doesn't wait on SMTP, so the FE isn't blocked by slow/failed email delivery. A failed send is logged server-side but doesn't affect the registration result the FE already received.
 
@@ -1494,7 +1522,7 @@ Content-Disposition: attachment; filename="assignment-201-submissions.zip"
 }
 ```
   - `row_number` is 1-indexed into the `students` array from the request, for the FE to map an error back to a row.
-  - Possible per-row `code`s: `STUDENT_EMAIL_INVALID`, `STUDENT_EMAIL_DUPLICATED_IN_BATCH`, `STUDENT_INDEX_DUPLICATED_IN_BATCH`, `STUDENT_EMAIL_ALREADY_EXISTS`, `STUDENT_INDEX_ALREADY_EXISTS`.
+  - Possible per-row `code`s: `STUDENT_FACULTY_NOT_ALLOWED`, `STUDENT_EMAIL_INVALID`, `STUDENT_EMAIL_DUPLICATED_IN_BATCH`, `STUDENT_INDEX_DUPLICATED_IN_BATCH`, `STUDENT_EMAIL_ALREADY_EXISTS`, `STUDENT_INDEX_ALREADY_EXISTS`.
 #### `GET /search`
 ```json
 [
@@ -1512,8 +1540,72 @@ Content-Disposition: attachment; filename="assignment-201-submissions.zip"
   }
 ]
 ```
-- All filters are optional and match as case-insensitive substrings.
+- All filters are optional and match as case-insensitive substrings. `faculty` matches a faculty's name or short name.
+- Only students of the logged-in instructor's faculties are returned.
+- `faculty` in responses is the faculty's short name (comma-separated if a user has several).
 - No pagination or server-side limit: the full matching list is returned in one response (expected to be at most a few thousand rows), for the FE table (e.g. Tabulator) to filter/sort/paginate client-side — same convention as `GET /courses/{course_id}/students/available-for-group` above.
+
+#### `GET /me/dashboard`
+```json
+{
+  "server_time": "2026-11-26T09:00:00Z",
+  "urgent_deadline_days": 3,
+  "summary": { "active_not_submitted_count": 1, "urgent_count": 1, "awaiting_grade_count": 1 },
+  "urgent_assignments": [
+    {
+      "id": 101,
+      "name": "Nasleđivanje i polimorfizam",
+      "course": { "id": 10, "name": "Objektno-orijentisano programiranje" },
+      "submission_mode_name": "Evaluative mode",
+      "start_date": "2026-11-20T08:00:00Z",
+      "end_date": "2026-11-28T12:00:00Z"
+    }
+  ],
+  "awaiting_grade_assignments": [
+    {
+      "id": 102,
+      "name": "Klase i objekti",
+      "course": { "id": 10, "name": "Objektno-orijentisano programiranje" },
+      "submission_mode_name": "Evaluative mode",
+      "submitted_at": "2026-11-18T10:30:00Z"
+    }
+  ],
+  "courses": [
+    {
+      "id": 10,
+      "name": "Objektno-orijentisano programiranje",
+      "start_date": "2026-10-01T08:00:00Z",
+      "end_date": "2026-12-20T23:00:00Z",
+      "instructor_name": "Teodor Sakal Francišković",
+      "achieved_points": 0,
+      "max_amount_of_points": 40,
+      "assignment_count": 3,
+      "submitted_count": 1,
+      "active_not_submitted_count": 1,
+      "upcoming_count": 1,
+      "missed_count": 0,
+      "next_deadline": { "assignment_names": ["Nasleđivanje i polimorfizam"], "end_date": "2026-11-28T12:00:00Z" }
+    }
+  ]
+}
+```
+- `urgent_deadline_days` is a required integer from 1 to 30. An assignment is urgent if it's open, not submitted, and has more than zero and less than `urgent_deadline_days` × 24 hours left.
+- **Submitted** means the student has at least one upload that didn't fail (`PENDING` or `COMPLETED`).
+- `summary`, `urgent_assignments` and `awaiting_grade_assignments` cover every non-deleted course the student is in a group on. `courses` lists only the running ones (`start_date` ≤ now ≤ `end_date`), ordered by name.
+- `awaiting_grade_assignments`: evaluative assignments whose latest successful upload isn't graded, and interactive ones whose latest successful upload is still `PENDING`. Oldest upload first.
+- `instructor_name` is the instructor the student is assigned to on the course, or `null`. `max_amount_of_points` is `null` if the course has none set.
+- `next_deadline` is the earliest deadline among open, unsubmitted assignments, with every assignment sharing it, or `null`.
+- `400` `INVALID_URGENT_DEADLINE_DAYS` (`data.field`), `401` `UNAUTHORIZED`, `403` `STUDENT_DASHBOARD_FORBIDDEN` (not a student), `500` `STUDENT_DASHBOARD_ERROR`, `503` `SERVICE_UNAVAILABLE`.
+
+#### `GET /me/assignments/current/evaluative`
+- `data` is `{ "server_time", "fulfillment_scale", "assignments" }`. `fulfillment_scale` is the same as on the instructor's evaluation page.
+- **Current** means evaluative assignments that have started, in running courses (past deadlines included). Ordered by deadline.
+- Each assignment: `id`, `name`, `course` (`id`, `name`), `start_date`, `end_date`, `max_points`, `submission_mode_name`, `status`, `submission`. `status` follows the table under `GET /assignments/active`, based on the latest upload.
+- Unless `GRADED`: `rule_groups` (current setup) is on the **assignment**, and `submission` is `{}` if nothing was uploaded, otherwise `id`, `submitted_at`, and `achieved_points`, `achieved_points_percentage`, `graded_by` all `null`.
+- When `GRADED`: the assignment has no `rule_groups`. `submission` has `id`, `submitted_at`, `achieved_points`, `achieved_points_percentage` (0–1), `graded_by`, and `rule_groups` with the rules that were graded.
+- Rule group: `id`, `name`, `percentage_of_points_in_assignment`, `max_points`, `rules`; graded ones add `achieved_points`. Rule: `id`, `name`, `user_description`, `max_points` (the group's points split equally); graded ones add `achieved_points`, `fulfillment_value`, `feedback_text`.
+- Points are rounded to 2 decimals, so rules may differ from their group's total by 0.01. All `max_points` are `null` if the course or assignment has no points set.
+- `401` `UNAUTHORIZED` (missing/invalid token, or not a student), `500` `INTERNAL_SERVER_ERROR`, `503` `SERVICE_UNAVAILABLE`.
 
 ## /submissions
 ### Brief Summary

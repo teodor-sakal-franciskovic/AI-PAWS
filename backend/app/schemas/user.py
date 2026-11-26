@@ -9,6 +9,7 @@ class UserCreate(BaseModel):
     name: str
     surname: str
     role_id: int
+    faculty_ids: list[int] = []
 
 
 class UserResponse(BaseModel):

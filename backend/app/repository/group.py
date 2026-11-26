@@ -7,6 +7,7 @@ from ..models.course import Course
 from ..models.course_group import CourseGroup
 from ..models.course_instructor import CourseInstructor
 from ..models.course_student_instructor import CourseStudentInstructor
+from ..models.faculty import Faculty
 from ..models.group import Group
 from ..models.group_student import GroupStudent
 from ..models.user import User
@@ -202,7 +203,7 @@ def retrieve_student_ids_in_group(db: Session, group_id: int) -> list[int]:
 
 
 def retrieve_unassigned_students_for_course(
-    db: Session, course_id: int, group_ids: list[int]
+    db: Session, course_id: int, group_ids: list[int], faculty_ids: list[int]
 ) -> list[User]:
     if not group_ids:
         return []
@@ -218,6 +219,7 @@ def retrieve_unassigned_students_for_course(
             User.id.in_(member_subquery),
             User.is_active.is_(True),
             ~User.id.in_(assigned_subquery),
+            User.faculties.any(Faculty.id.in_(faculty_ids)),
         )
         .order_by(User.surname, User.name)
         .all()
@@ -225,7 +227,11 @@ def retrieve_unassigned_students_for_course(
 
 
 def retrieve_available_students_for_course(
-    db: Session, course_id: int, student_role_id: int, excluded_ids: List[int]
+    db: Session,
+    course_id: int,
+    student_role_id: int,
+    excluded_ids: List[int],
+    faculty_ids: List[int],
 ) -> List[User]:
     course_member_subquery = db.query(GroupStudent.student_id).filter(
         GroupStudent.course_id == course_id
@@ -234,6 +240,7 @@ def retrieve_available_students_for_course(
         User.role_id == student_role_id,
         User.is_active.is_(True),
         ~User.id.in_(course_member_subquery),
+        User.faculties.any(Faculty.id.in_(faculty_ids)),
     )
     if excluded_ids:
         query = query.filter(~User.id.in_(excluded_ids))

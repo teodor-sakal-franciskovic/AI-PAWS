@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from ..exceptions import ApiError
 from ..models.group import Group
 from ..repository.course import retrieve_by_id as retrieve_course_by_id
+from ..repository.faculty import retrieve_for_user as retrieve_faculties_for_user
 from ..repository.group import (
     add_students_to_group,
     assign_students,
@@ -310,7 +311,9 @@ def remove_student_from_group(db: Session, group_id: int, user_id: int) -> None:
     db.commit()
 
 
-def import_students_into_group(db: Session, group_id: int, file: UploadFile) -> int:
+def import_students_into_group(
+    db: Session, group_id: int, file: UploadFile, instructor_id: int
+) -> int:
     _get_group_or_404(db, group_id)
     course_id = retrieve_course_id_for_group(db, group_id)
     if course_id is None:
@@ -318,7 +321,7 @@ def import_students_into_group(db: Session, group_id: int, file: UploadFile) -> 
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Group is not linked to a course.",
         )
-    return batch_users_for_group(file, group_id, course_id, db)
+    return batch_users_for_group(file, group_id, course_id, instructor_id, db)
 
 
 def get_assigned_students_for_instructor(
@@ -334,21 +337,25 @@ def _require_course(db: Session, course_id: int) -> None:
 
 
 def get_unassigned_students_for_course(
-    db: Session, course_id: int
+    db: Session, course_id: int, instructor_id: int
 ) -> list[GroupStudentResponse]:
     _require_course(db, course_id)
     group_ids = retrieve_group_ids_for_course(db, course_id)
-    students = retrieve_unassigned_students_for_course(db, course_id, group_ids)
+    faculty_ids = [f.id for f in retrieve_faculties_for_user(db, instructor_id)]
+    students = retrieve_unassigned_students_for_course(
+        db, course_id, group_ids, faculty_ids
+    )
     return [GroupStudentResponse.model_validate(s) for s in students]
 
 
 def get_available_students_for_course(
-    db: Session, course_id: int, excluded_ids: list[int]
+    db: Session, course_id: int, excluded_ids: list[int], instructor_id: int
 ) -> list[GroupStudentResponse]:
     _require_course(db, course_id)
     student_role = retrieve_role_by_name(db, "Student")
+    faculty_ids = [f.id for f in retrieve_faculties_for_user(db, instructor_id)]
     students = retrieve_available_students_for_course(
-        db, course_id, student_role.id, excluded_ids
+        db, course_id, student_role.id, excluded_ids, faculty_ids
     )
     return [GroupStudentResponse.model_validate(s) for s in students]
 

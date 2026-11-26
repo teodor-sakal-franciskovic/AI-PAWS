@@ -349,9 +349,10 @@ def download_submissions_zip_endpoint(
 def get_unassigned_students_for_course_endpoint(
     course_id: int,
     role: Annotated[Role, Depends(require_role("Instructor"))],
+    current_user: Annotated[User, Depends(get_current_active_user)],
     db: Session = Depends(get_db),
 ):
-    students = get_unassigned_students_for_course(db, course_id)
+    students = get_unassigned_students_for_course(db, course_id, current_user.id)
     return JSONResponse(
         status_code=200,
         content=GenericResponse(
@@ -365,6 +366,7 @@ def get_unassigned_students_for_course_endpoint(
 def get_available_students_for_group_endpoint(
     course_id: int,
     role: Annotated[Role, Depends(require_role("Instructor"))],
+    current_user: Annotated[User, Depends(get_current_active_user)],
     excluded_ids: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
@@ -378,7 +380,9 @@ def get_available_students_for_group_endpoint(
         raise ApiError(
             400, "VALIDATION_ERROR", "excluded_ids must be a comma-separated list of integers."
         )
-    students = get_available_students_for_course(db, course_id, parsed_excluded_ids)
+    students = get_available_students_for_course(
+        db, course_id, parsed_excluded_ids, current_user.id
+    )
     return JSONResponse(
         status_code=200,
         content=GenericResponse(

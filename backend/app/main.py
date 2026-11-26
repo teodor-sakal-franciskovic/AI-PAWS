@@ -15,6 +15,7 @@ from .routers import (
     auth,
     chapter,
     course,
+    faculty,
     feedback,
     group,
     instructor,
@@ -80,7 +81,11 @@ Endpoints associated with instructors, such as their retrieval.
 
 ## Students
 
-Endpoints associated with student registration and search.
+Endpoints associated with student registration, search and the student's own pages.
+
+## Faculties
+
+Endpoints associated with the predefined faculties, such as their retrieval.
 """
 
 app = FastAPI(
@@ -209,3 +214,4 @@ app.include_router(language.router)
 app.include_router(instructor.router)
 app.include_router(student.router)
 app.include_router(submission.router)
+app.include_router(faculty.router)
