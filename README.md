@@ -1599,8 +1599,18 @@ Content-Disposition: attachment; filename="assignment-201-submissions.zip"
 
 #### `GET /me/assignments/current/evaluative`
 - `data` is `{ "server_time", "fulfillment_scale", "assignments" }`. `fulfillment_scale` is the same as on the instructor's evaluation page.
-- **Current** means evaluative assignments that have started, in running courses (past deadlines included). Ordered by deadline.
-- Each assignment: `id`, `name`, `course` (`id`, `name`), `start_date`, `end_date`, `max_points`, `submission_mode_name`, `status`, `submission`. `status` follows the table under `GET /assignments/active`, based on the latest upload.
+- **Current** means all evaluative assignments in running courses (course `start_date` ≤ now ≤ `end_date`): upcoming, open and past deadline. One flat `assignments` array, ordered by deadline.
+- The backend doesn't group assignments or compute a deadline category. The frontend derives it from the assignment's `start_date`, `end_date` and `server_time`.
+- Each assignment: `id`, `name`, `course`, `start_date`, `end_date`, `max_points`, `submission_mode_name`, `status`, `submission`. `status` follows the table under `GET /assignments/active`, based on the latest upload, so an upcoming assignment with no upload is `NOT_SUBMITTED`.
+- `course` has the course's `id`, `name`, `start_date` and `end_date`, with dates in the same UTC format as the assignment's:
+```json
+"course": {
+  "id": 2,
+  "name": "Analiza finansijskih izveštaja",
+  "start_date": "2026-10-01T08:00:00Z",
+  "end_date": "2026-12-20T23:00:00Z"
+}
+```
 - Unless `GRADED`: `rule_groups` (current setup) is on the **assignment**, and `submission` is `{}` if nothing was uploaded, otherwise `id`, `submitted_at`, and `achieved_points`, `achieved_points_percentage`, `graded_by` all `null`.
 - When `GRADED`: the assignment has no `rule_groups`. `submission` has `id`, `submitted_at`, `achieved_points`, `achieved_points_percentage` (0–1), `graded_by`, and `rule_groups` with the rules that were graded.
 - Rule group: `id`, `name`, `percentage_of_points_in_assignment`, `max_points`, `rules`; graded ones add `achieved_points`. Rule: `id`, `name`, `user_description`, `max_points` (the group's points split equally); graded ones add `achieved_points`, `fulfillment_value`, `feedback_text`.

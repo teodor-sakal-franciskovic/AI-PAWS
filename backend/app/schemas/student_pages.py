@@ -108,10 +108,15 @@ class CurrentSubmissionResponse(BaseModel):
     rule_groups: list[CurrentRuleGroupResponse] | None = None
 
 
+class CurrentCourseResponse(StudentPageCourseResponse):
+    start_date: UtcDatetime
+    end_date: UtcDatetime
+
+
 class CurrentEvaluativeAssignmentResponse(BaseModel):
     id: int
     name: str
-    course: StudentPageCourseResponse
+    course: CurrentCourseResponse
     start_date: UtcDatetime
     end_date: UtcDatetime
     max_points: float | None

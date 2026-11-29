@@ -330,7 +330,11 @@ def _evaluative_assignment(
     item = {
         "id": assignment.id,
         "name": assignment.name,
-        "course": _course_ref(course),
+        "course": {
+            **_course_ref(course),
+            "start_date": course.start_date,
+            "end_date": course.end_date,
+        },
         "start_date": assignment.start_date,
         "end_date": assignment.end_date,
         "max_points": max_points,
@@ -360,7 +364,7 @@ def _evaluative_assignment(
 
 
 def get_current_evaluative_assignments(db: Session, student_id: int) -> dict:
-    """Started evaluative assignments of the student's running courses."""
+    """All evaluative assignments (upcoming, open, past) of the student's running courses."""
     now = _now()
     courses = {
         course.id: course
@@ -372,7 +376,6 @@ def get_current_evaluative_assignments(db: Session, student_id: int) -> dict:
         assignment
         for assignment in retrieve_assignments_for_courses(db, list(courses))
         if mode_names[assignment.submission_mode_id] == EVALUATIVE_MODE
-        and assignment.start_date <= now
     ]
     submissions = _submissions_by_assignment(db, student_id, assignments)
 
