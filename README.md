@@ -633,6 +633,7 @@ data part is None, only the message gets returned.
 | GET    | `/{course_id}/students/mine/submissions/evaluative`            | Retrieval of the logged-in instructor's assigned students on this course, each with their completed evaluative submissions for this course and a points summary. Students with no completed evaluative submissions are included too           | Grading page, after the instructor picks a course (from `GET /instructor`)            |
 | GET    | `/{course_id}/assignments/submission-overview`            | Retrieval of every assignment of the course with how many students submitted it and its rule groups           | Submitted assignments list, after the instructor picks a course            |
 | GET    | `/{course_id}/assignments/{assignment_id}/submissions/zip`            | Download of a zip with each student's latest submitted PDF for the assignment, in one folder per instructor           | "Download submissions" action on the submitted assignments list            |
+| GET    | `/{course_id}/points/export`            | Download of an Excel file with every student of the course, one row each, and their points on each evaluative assignment           | "Export points" action for a course            |
 | GET    | `/{course_id}/submissions/{submission_id}/evaluation`            | Everything needed to view and grade one evaluative submission: course, student, assignment, the submitted file, the AI's suggested grades and the instructor's final grades per rule (grouped by rule group), points, and what the instructor is allowed to do           | Submission evaluation page (create/edit/view)            |
 | POST   | `/{course_id}/submissions/{submission_id}/evaluation/final`            | First grading of a submission: the instructor's final grade and feedback for every rule           | "Save" on the evaluation page when `grading_status` is `NOT_GRADED` and `permissions.can_grade` is `true`            |
 | PUT    | `/{course_id}/submissions/{submission_id}/evaluation/final`            | Replaces an existing final evaluation. Every rule must be sent again, changed or not           | "Save" on the evaluation page when `grading_status` is `GRADED` and `permissions.can_edit_grade` is `true`            |
@@ -861,6 +862,30 @@ Content-Disposition: attachment; filename="assignment-201-submissions.zip"
 - `400 Bad Request`, code `INVALID_COURSE_ID` / `INVALID_ASSIGNMENT_ID`, if `course_id` / `assignment_id` isn't a positive integer.
 - `404 Not Found`, code `COURSE_NOT_FOUND`, if the course doesn't exist or was deleted.
 - `404 Not Found`, code `ASSIGNMENT_NOT_FOUND`, if the assignment doesn't exist or belongs to a different course.
+- `403 Forbidden`, code `COURSE_ACCESS_DENIED`, if the logged-in instructor has no access to the course.
+#### `GET /{course_id}/points/export`
+```
+HTTP/1.1 200 OK
+Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+Content-Disposition: attachment; filename="course-12-points.xlsx"
+```
+- Returns the `.xlsx` file itself, not wrapped in `{ "message", "data" }`. Like the zip download, the FE has to fetch it with the login token (e.g. `fetch` → blob) and name the saved file itself or rely on the default.
+- One sheet, `Points`:
+
+| Index | Name | Surname | Essay 1 (max 20) | Essay 2 (max 30) | Total (max 50) |
+|---|---|---|---|---|---|
+| SW 1/2026 | Ana | Anić | 16.5 | 24 | 40.5 |
+| SW 2/2026 | Marko | Marković | 12 |  | 12 |
+
+- **Rows:** every active student who is in one of the course's groups (not only the logged-in instructor's students), including students with no submissions, sorted by surname and name.
+- **Assignment columns:** every evaluative assignment of the course, including upcoming ones and ones nobody submitted, ordered by start date. Interactive assignments are left out.
+- **Cells:** the final points of the student's latest completed submission. Empty if there is no such submission, it isn't graded yet, or the assignment has no points set up. `0` means graded with zero points.
+- **Total:** the sum of the points in the row. Its `(max …)` covers all listed assignments, graded or not, so it differs from `summary.max_points` of `GET /{course_id}/students/mine/submissions/evaluative`.
+- A `(max …)` is left out of a header if the course or the assignment has no points set up, and out of the `Total` header if any assignment has none. The `Total` cells are empty if no assignment has points set up.
+- A course with no students has only the header row; a course with no evaluative assignments has no assignment columns.
+- Access: the instructor must have created the course or been added to it.
+- `400 Bad Request`, code `INVALID_COURSE_ID`, if `course_id` isn't a positive integer.
+- `404 Not Found`, code `COURSE_NOT_FOUND`, if the course doesn't exist or was deleted.
 - `403 Forbidden`, code `COURSE_ACCESS_DENIED`, if the logged-in instructor has no access to the course.
 #### `GET /{course_id}/students/mine/submissions/evaluative`
 ```json

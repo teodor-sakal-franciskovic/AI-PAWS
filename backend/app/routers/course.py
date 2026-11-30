@@ -30,6 +30,7 @@ from ..services.course import (
     is_course_name_available,
     update_course,
 )
+from ..services.course_export import build_course_points_workbook
 from ..services.group import (
     get_assigned_students_for_instructor,
     get_available_students_for_course,
@@ -341,6 +342,23 @@ def download_submissions_zip_endpoint(
     return StreamingResponse(
         _iter_and_close(archive),
         media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{file_name}"'},
+    )
+
+
+@router.get("/{course_id}/points/export")
+def export_course_points_endpoint(
+    course_id: str,
+    role: Annotated[Role, Depends(require_role("Instructor"))],
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    db: Session = Depends(get_db),
+):
+    content, file_name = build_course_points_workbook(
+        db, _positive_id(course_id, "INVALID_COURSE_ID", "course_id"), current_user.id
+    )
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{file_name}"'},
     )
 

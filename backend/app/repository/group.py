@@ -12,6 +12,7 @@ from ..models.group import Group
 from ..models.group_student import GroupStudent
 from ..models.user import User
 from ..schemas.group import GroupUpdate
+from .submission import UNICODE_COLLATION
 
 
 def retrieve_all_active(db: Session) -> list[tuple[Group, int | None, str | None]]:
@@ -201,6 +202,22 @@ def retrieve_student_ids_in_group(db: Session, group_id: int) -> list[int]:
         .all()
     )
     return [row[0] for row in rows]
+
+
+def retrieve_students_in_course_groups(db: Session, course_id: int) -> list[User]:
+    member_subquery = db.query(GroupStudent.student_id).filter(
+        GroupStudent.course_id == course_id
+    )
+    return (
+        db.query(User)
+        .filter(User.id.in_(member_subquery), User.is_active.is_(True))
+        .order_by(
+            User.surname.collate(UNICODE_COLLATION),
+            User.name.collate(UNICODE_COLLATION),
+            User.id,
+        )
+        .all()
+    )
 
 
 def retrieve_unassigned_students_for_course(
