@@ -70,6 +70,7 @@ def create_group_endpoint(
 
 @router.get("/", response_model=GenericResponse)
 def retrieve_active_groups_endpoint(
+    role: Annotated[Role, Depends(require_role("Instructor"))],
     db: Session = Depends(get_db),
 ) -> GenericResponse:
     active_groups: list[GroupWithCourseResponse] = retrieve_active_groups(db)

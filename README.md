@@ -319,7 +319,8 @@ data part is None, only the message gets returned.
 | Method | Path                      | Description                                   | FE Usage                                 |
 |--------|---------------------------|-----------------------------------------------|----------------------------------------------|
 | POST    | `/`            | Creation of a new group           | TA screen for creating student groups for a specific semester                            |
-| GET    | `/`            | Retrieval of all non-deleted groups, regardless of their `valid_from`/`valid_until` dates           | Used for the TA assignment creation, and for the "student groups" select on the course creation screen (V2)                            |
+| GET    | `/`            | Retrieval of all non-deleted groups in the system, regardless of their `valid_from`/`valid_until` dates and of the logged-in instructor           | Used for the TA assignment creation, and for the "student groups" select on the course creation screen (V2)                            |
+| GET    | `/instructor`            | Retrieval of the groups on the logged-in instructor's courses (see `GET /instructor` in the second `## /groups` section below)           | A "my groups" view                            |
  
 ### Body Examples
 #### `POST /`
@@ -341,6 +342,7 @@ data part is None, only the message gets returned.
 ```
 - `409 Conflict`, code `GROUP_NAME_ALREADY_EXISTS`, if the name is taken (see the Endpoints V2 error-format note below for the shape of this error).
 #### `GET /`
+- Instructors only: send the token; `401`, code `UNAUTHORIZED`, if it's missing or invalid, or the user isn't an instructor.
 ```json
 [
     {
@@ -1231,7 +1233,8 @@ Content-Disposition: attachment; filename="assignment-201-submissions.zip"
 | GET    | `/{group_id}`            | Full detail of one student group: its course, its current roster, and audit info           | Student group view/edit screen, loading an existing group            |
 | PUT    | `/{group_id}`            | Update of a student group. `course_id`, if sent, re-links the group to a different course. `student_ids`, if sent, fully replaces the group's roster (add/remove); omit either to leave it untouched           | Student group edit screen            |
 | DELETE | `/{group_id}`            | Soft-delete of a student group           | Student group list "delete" action            |
-| GET    | `/`            | Retrieval of all non-deleted student groups, regardless of their `valid_from`/`valid_until` dates (includes `short_name`)           | Used for the "student groups" select on the course creation screen                            |
+| GET    | `/`            | Retrieval of all non-deleted student groups in the system, regardless of their `valid_from`/`valid_until` dates (includes `short_name`). Instructors only           | Used for the "student groups" select on the course creation screen                            |
+| GET    | `/instructor`            | Retrieval of the student groups on courses the logged-in instructor created or was added to, grouped by course           | Instructor's "My groups" screen                            |
 
 ### Body Examples
 #### `POST /`
@@ -1278,6 +1281,28 @@ Content-Disposition: attachment; filename="assignment-201-submissions.zip"
   "data": { "student_ids": [61, 73] }
 }
 ```
+#### `GET /instructor`
+```json
+[
+  {
+    "course_id": 17,
+    "course_name": "Web Programming",
+    "groups": [
+      {
+        "id": 7,
+        "name": "Business Informatics 2026 - Group A",
+        "short_name": "BI 2026-A",
+        "valid_from": "2026-02-16T00:00:00",
+        "valid_until": "2026-06-30T23:59:59"
+      }
+    ]
+  },
+  { "course_id": 22, "course_name": "Databases", "groups": [] }
+]
+```
+- Instructors only (`401` otherwise).
+- Covers the same courses as `GET /courses/instructor`: active (non-deleted) courses the instructor created or was added to. A course without groups has an empty `groups` array.
+- Deleted groups are left out. Groups that aren't linked to any of these courses don't appear. Groups aren't filtered by `valid_from`/`valid_until`.
 #### `GET /{group_id}`
 ```json
 {

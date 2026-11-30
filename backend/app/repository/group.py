@@ -51,10 +51,11 @@ def retrieve_groups_grouped_by_course(db: Session, user_id: int) -> list[dict]:
         db.query(Course)
         .outerjoin(CourseInstructor, CourseInstructor.course_id == Course.id)
         .filter(
+            Course.is_active.is_(True),
             or_(
                 Course.created_by == user_id,
                 CourseInstructor.instructor_id == user_id,
-            )
+            ),
         )
         .distinct()
         .all()
