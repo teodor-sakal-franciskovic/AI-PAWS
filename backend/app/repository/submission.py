@@ -49,6 +49,7 @@ def retrieve_rule_evaluations(db: Session, submission_id: int):
             Rule.name.label("rule_name"),
             Rule.user_description.label("rule_description"),
             Rule.generated_description.label("rule_generated_description"),
+            Rule.include_in_prompt,
             Rule.rule_group_id,
             RuleGroup.name.label("rule_group_name"),
             Feedback.id.label("feedback_id"),

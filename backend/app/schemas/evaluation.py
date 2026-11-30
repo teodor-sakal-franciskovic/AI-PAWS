@@ -84,6 +84,7 @@ class EvaluationRuleResponse(BaseModel):
     id: int
     position: int
     name: str
+    include_in_prompt: bool
     description: str | None = None
     generated_description: str | None = None
     evaluation: RuleEvaluationDetailResponse

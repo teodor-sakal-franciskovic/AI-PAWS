@@ -139,6 +139,8 @@ def _rule_groups(rules: list, percentages, max_points) -> list[dict]:
                         "id": rule.rule_id,
                         "position": rule_position,
                         "name": rule.rule_name,
+                        # An unset value counts as excluded, as it does in AI grading.
+                        "include_in_prompt": bool(rule.include_in_prompt),
                         "description": rule.rule_description,
                         "generated_description": rule.rule_generated_description,
                         "evaluation": {

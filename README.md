@@ -1022,6 +1022,7 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
           "id": 201,
           "position": 1,
           "name": "Siri problem",
+          "include_in_prompt": true,
           "description": "Siri problem koji rad obradjuje treba da bude jasno predstavljen.",
           "evaluation": {
             "ai_suggestion": {
@@ -1052,6 +1053,7 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
 ```
 - **Access:** only the instructor the student is assigned to on this course (see `PUT /{course_id}/students/mine`), who must also have created or been added to the course, can view or grade the evaluation. Everyone else gets `403`.
 - **Which rules:** the rules the AI evaluated for this submission, even if the rule group was edited later. Rule groups are sorted alphabetically by name, and rules alphabetically by name inside each rule group, using the language-neutral Unicode order: upper/lower case and accents are ignored (so `Č` sorts with `C` and `Á` with `A`), and other scripts (Greek, Cyrillic, …) come after Latin. `position` is that order, starting at 1 (for rules, restarting in each rule group). A rule's `description` is its instructor-written description, and `generated_description` is its more precise version for display (see `## /rule-groups`), `null` until generated.
+- **`include_in_prompt`:** `false` means the rule isn't part of the AI prompt, so the AI doesn't grade it (the FE can show "Ovo pravilo nije uključeno u AI prompt."). It's the rule's **current** setting: if the rule was edited after the AI evaluated this submission, it can differ from what applied then.
 - **Grades per rule:** `ai_suggestion` is the AI's grade and explanation. `final` is the instructor's, and is `null` until the submission is graded.
 - **Points:** `assignment.max_points` = the course's `max_amount_of_points` × the assignment's `percentage_of_points_in_course` / 100 (`null` if either isn't set). Each rule group's `summary.max_points` is its share of that, based on `percentage_of_points_in_assignment`.
 - **How the score is computed:** each rule group's score is the sum of its rules' grades divided by 2 × its number of graded rules, and the groups are combined using their `percentage_of_points_in_assignment`. Example: group A (60%) fully met and group B (40%) half met gives 0.6 × 1 + 0.4 × 0.5 = 0.8. If any rule group has no percentage set, all rule groups count equally; percentages that don't add up to 100 are scaled so a fully met submission always gets 1. `ai_suggested_result` applies this to the AI's grades and `final_result` to the instructor's (`null` until graded). `achieved_points` = `fulfillment_ratio` × `max_points`, rounded to 2 decimals.
