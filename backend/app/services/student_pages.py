@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from ..models.assignment import Assignment
 from ..models.course import Course
 from ..models.submission import Submission, SubmissionStatus
+from ..models.user import User
 from ..repository.assignment import (
     retrieve_assignment_rules,
     retrieve_rule_group_percentages,
@@ -52,6 +53,10 @@ def _is_running(course: Course, now: datetime) -> bool:
 
 def _course_ref(course: Course) -> dict:
     return {"id": course.id, "name": course.name}
+
+
+def _full_name(user: User | None) -> str | None:
+    return f"{user.name} {user.surname}" if user else None
 
 
 def _submissions_by_assignment(
@@ -159,9 +164,7 @@ def get_student_dashboard(
                 "name": course.name,
                 "start_date": course.start_date,
                 "end_date": course.end_date,
-                "instructor_name": f"{instructor.name} {instructor.surname}"
-                if instructor
-                else None,
+                "instructor_name": _full_name(instructor),
                 "achieved_points": (points.achieved_points or 0) if points else 0,
                 "max_amount_of_points": course.max_amount_of_points,
                 "assignment_count": sum(len(items) for items in by_state.values()),
@@ -320,6 +323,7 @@ def _evaluative_assignment(
     db: Session,
     assignment: Assignment,
     course: Course,
+    instructor: User | None,
     submission: Submission | None,
     now: datetime,
 ) -> dict:
@@ -334,6 +338,7 @@ def _evaluative_assignment(
             **_course_ref(course),
             "start_date": course.start_date,
             "end_date": course.end_date,
+            "instructor_name": _full_name(instructor),
         },
         "start_date": assignment.start_date,
         "end_date": assignment.end_date,
@@ -378,6 +383,7 @@ def get_current_evaluative_assignments(db: Session, student_id: int) -> dict:
         if mode_names[assignment.submission_mode_id] == EVALUATIVE_MODE
     ]
     submissions = _submissions_by_assignment(db, student_id, assignments)
+    instructors = retrieve_assigned_instructors(db, student_id)
 
     return {
         "server_time": now,
@@ -387,6 +393,7 @@ def get_current_evaluative_assignments(db: Session, student_id: int) -> dict:
                 db,
                 assignment,
                 courses[assignment.course_id],
+                instructors.get(assignment.course_id),
                 submissions[assignment.id][-1]
                 if assignment.id in submissions
                 else None,

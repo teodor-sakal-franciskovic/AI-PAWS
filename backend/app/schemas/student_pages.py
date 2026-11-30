@@ -111,6 +111,7 @@ class CurrentSubmissionResponse(BaseModel):
 class CurrentCourseResponse(StudentPageCourseResponse):
     start_date: UtcDatetime
     end_date: UtcDatetime
+    instructor_name: str | None
 
 
 class CurrentEvaluativeAssignmentResponse(BaseModel):
