@@ -225,7 +225,7 @@ multipart/form-data with a single "file" field containing the PDF
 - Errors use the V2 error format (see **Endpoints V2** below):
   - `404 Not Found`, code `ASSIGNMENT_NOT_FOUND`, if the assignment doesn't exist or its course was deleted.
   - `403 Forbidden`, code `ASSIGNMENT_ACCESS_DENIED`, if the user has no access to the course.
-  - `401 Unauthorized`, code `UNAUTHORIZED`, if not logged in.
+  - `401 Unauthorized`, code `UNAUTHORIZED`, if the token is missing or invalid.
 
 #### `POST /{assignment_id}/chapters/{chapter_id}/interactive`
 ```json
@@ -253,7 +253,8 @@ multipart/form-data with a single "file" field containing the PDF
   - `403 Forbidden`, code `ASSIGNMENT_ACCESS_DENIED`, if the student isn't enrolled in the assignment's course.
   - `409 Conflict`, code `ASSIGNMENT_HAS_NO_RULES`, if the assignment has no rule groups/rules to grade against. Deleted rule groups don't count and are never graded.
   - `400 Bad Request`, code `VALIDATION_ERROR`, if the file isn't a PDF or can't be read.
-  - `401 Unauthorized`, code `UNAUTHORIZED`, if not logged in or not a student.
+  - `401 Unauthorized`, code `UNAUTHORIZED`, if the token is missing or invalid.
+  - `403 Forbidden`, code `FORBIDDEN`, if the logged-in user isn't a student.
 
 ## /auth
 ### Brief Summary
@@ -342,7 +343,7 @@ data part is None, only the message gets returned.
 ```
 - `409 Conflict`, code `GROUP_NAME_ALREADY_EXISTS`, if the name is taken (see the Endpoints V2 error-format note below for the shape of this error).
 #### `GET /`
-- Instructors only: send the token; `401`, code `UNAUTHORIZED`, if it's missing or invalid, or the user isn't an instructor.
+- Instructors only: send the token. `401`, code `UNAUTHORIZED`, if it's missing or invalid; `403`, code `FORBIDDEN`, if the user isn't an instructor.
 ```json
 [
     {
@@ -609,8 +610,8 @@ data part is None, only the message gets returned.
   "message": "Course not found."
 }
 ```
-  `400` is always `VALIDATION_ERROR` (invalid/missing request data, or a request that references a deleted/nonexistent related record), `403` is a `*_ACCESS_DENIED` code (logged in, but no access to that resource), `404` is a `*_NOT_FOUND` code, `409` is a `*_ALREADY_EXISTS` code (duplicate name) or a state conflict described in the endpoint's section.
-- Across **all** endpoints (V1 included), a missing/invalid token, or a logged-in user without the required role, returns `401` with `{"code": "UNAUTHORIZED", "message": ...}`, an unexpected server error returns `500` with `{"code": "INTERNAL_SERVER_ERROR", "message": ...}`, and if the database is unreachable the response is `503` with `{"code": "SERVICE_UNAVAILABLE", "message": ...}`.
+  `400` is always `VALIDATION_ERROR` (invalid/missing request data, or a request that references a deleted/nonexistent related record), `403` is `FORBIDDEN` (logged in, but without the required role) or a `*_ACCESS_DENIED` code (no access to that resource), `404` is a `*_NOT_FOUND` code, `409` is a `*_ALREADY_EXISTS` code (duplicate name) or a state conflict described in the endpoint's section.
+- Across **all** endpoints (V1 included), a missing/invalid token returns `401` with `{"code": "UNAUTHORIZED", "message": ...}` (the FE should ask the user to log in again), a logged-in user without the required role gets `403` with `{"code": "FORBIDDEN", "message": ...}` (the FE should show "no access" and keep the user logged in; `GET /students/me/dashboard` uses its own code, `STUDENT_DASHBOARD_FORBIDDEN`), an unexpected server error returns `500` with `{"code": "INTERNAL_SERVER_ERROR", "message": ...}`, and if the database is unreachable the response is `503` with `{"code": "SERVICE_UNAVAILABLE", "message": ...}`.
 - `PUT` and `DELETE` endpoints below return `204 No Content` (no body) on success.
 - **Deletes are soft deletes** (an `is_active` flag under the hood). A deleted course/rule group/language: disappears from its `GET` list and `GET /{id}` (404s), frees up its name for reuse, and can no longer be newly *referenced* (linking a deleted rule group into a course, or a deleted language as a course's feedback/submission language, is rejected with `400 VALIDATION_ERROR`). It is **not** retroactively removed from courses that already reference it — those keep displaying it as before.
 
@@ -963,7 +964,8 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
 - Access: the instructor must have created the course or been added to it as an instructor.
 - `404 Not Found`, code `COURSE_NOT_FOUND`, if the course doesn't exist or was deleted.
 - `403 Forbidden`, code `COURSE_ACCESS_DENIED`, if the logged-in instructor has no access to the course.
-- `401 Unauthorized` if the request isn't authenticated, or the logged-in user isn't an instructor.
+- `401 Unauthorized`, code `UNAUTHORIZED`, if the token is missing or invalid.
+- `403 Forbidden`, code `FORBIDDEN`, if the logged-in user isn't an instructor.
 - A valid course with no assigned students returns `200` with `"students_with_submissions": []`.
 #### `GET /{course_id}/submissions/{submission_id}/evaluation`
 ```json
@@ -1327,7 +1329,7 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
   { "course_id": 22, "course_name": "Databases", "groups": [] }
 ]
 ```
-- Instructors only (`401` otherwise).
+- Instructors only: `401` `UNAUTHORIZED` (missing/invalid token), `403` `FORBIDDEN` (not an instructor).
 - Covers the same courses as `GET /courses/instructor`: active (non-deleted) courses the instructor created or was added to. A course without groups has an empty `groups` array.
 - Deleted groups are left out. Groups that aren't linked to any of these courses don't appear. Groups aren't filtered by `valid_from`/`valid_until`.
 #### `GET /{group_id}`
@@ -1477,7 +1479,8 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
 - `student_count` is the number of assigned students. `students_without_submissions_count` is how many of them have no completed evaluative submission.
 - `longest_waiting_days` is the age, in whole days, of the oldest ungraded submission, counted from when it was submitted. It's `0` if nothing is waiting, or if the oldest one was submitted less than a day ago.
 - `summary.enrollments_count` is the sum of `student_count` over all `courses`, so a student on two courses counts twice. `summary.active_course_count` is the number of `courses`. `summary.ungraded_submissions_count` is the total across `courses`, and `summary.longest_waiting_days` is the highest value across them.
-- `401 Unauthorized`, code `UNAUTHORIZED`, if not logged in or the logged-in user isn't an instructor.
+- `401 Unauthorized`, code `UNAUTHORIZED`, if the token is missing or invalid.
+- `403 Forbidden`, code `FORBIDDEN`, if the logged-in user isn't an instructor.
 #### `GET /me/faculties`
 ```json
 [
@@ -1486,7 +1489,7 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
 ]
 ```
 - Sorted by `name`. Usually one faculty; the array allows for instructors working at several.
-- `401` `UNAUTHORIZED` (missing/invalid token, or not an instructor), `500` `INTERNAL_SERVER_ERROR`, `503` `SERVICE_UNAVAILABLE`.
+- `401` `UNAUTHORIZED` (missing/invalid token), `403` `FORBIDDEN` (not an instructor), `500` `INTERNAL_SERVER_ERROR`, `503` `SERVICE_UNAVAILABLE`.
 
 ## /faculties
 ### Brief Summary
@@ -1668,7 +1671,7 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
 - When `GRADED`: the assignment has no `rule_groups`. `submission` has `id`, `submitted_at`, `achieved_points`, `achieved_points_percentage` (0–1), `graded_by`, and `rule_groups` with the rules that were graded.
 - Rule group: `id`, `name`, `percentage_of_points_in_assignment`, `max_points`, `rules`; graded ones add `achieved_points`. Rule: `id`, `name`, `user_description`, `max_points` (the group's points split equally); graded ones add `achieved_points`, `fulfillment_value`, `feedback_text`.
 - Points are rounded to 2 decimals, so rules may differ from their group's total by 0.01. All `max_points` are `null` if the course or assignment has no points set.
-- `401` `UNAUTHORIZED` (missing/invalid token, or not a student), `500` `INTERNAL_SERVER_ERROR`, `503` `SERVICE_UNAVAILABLE`.
+- `401` `UNAUTHORIZED` (missing/invalid token), `403` `FORBIDDEN` (not a student), `500` `INTERNAL_SERVER_ERROR`, `503` `SERVICE_UNAVAILABLE`.
 
 ## /submissions
 ### Brief Summary
