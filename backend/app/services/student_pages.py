@@ -1,6 +1,7 @@
 """The student's dashboard and current evaluative assignments."""
 
-from datetime import datetime, timedelta, timezone
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
@@ -79,117 +80,139 @@ def _latest_successful(submissions: list[Submission]) -> Submission | None:
     return successful[-1] if successful else None
 
 
-def _awaits_result(submission: Submission, submission_mode: str) -> bool:
-    if submission_mode == EVALUATIVE_MODE:
-        return not submission.graded
-    return submission.status == SubmissionStatus.PENDING.value
+def _awaits_grade(submissions: list[Submission]) -> bool:
+    """The latest processed upload has no grade yet (IN_GRADING or NOT_GRADED)."""
+    completed = [
+        s for s in submissions if s.status == SubmissionStatus.COMPLETED.value
+    ]
+    return bool(completed) and not completed[-1].graded
 
 
-def _assignment_state(
-    assignment: Assignment, submission: Submission | None, now: datetime
-) -> str:
-    if submission:
-        return "submitted"
+def _time_state(assignment: Assignment, now: datetime) -> str:
     if assignment.start_date > now:
         return "upcoming"
     if assignment.end_date > now:
-        return "active_not_submitted"
-    return "missed"
+        return "active"
+    return "expired"
 
 
-def _next_deadline(active: list[Assignment]) -> dict | None:
-    if not active:
-        return None
-    end_date = min(a.end_date for a in active)
+def _evaluative_state(
+    assignment: Assignment, submissions: list[Submission], now: datetime
+) -> str:
+    """Exactly one of the course card's evaluative categories."""
+    if _latest_successful(submissions):
+        return "submitted"
     return {
-        "assignment_names": [a.name for a in active if a.end_date == end_date],
-        "end_date": end_date,
+        "upcoming": "upcoming",
+        "active": "active_not_submitted",
+        "expired": "missed",
+    }[_time_state(assignment, now)]
+
+
+def _dashboard_instructor(user: User | None) -> dict | None:
+    if not user:
+        return None
+    return {"id": user.id, "name": user.name, "surname": user.surname}
+
+
+def _course_card(
+    course: Course,
+    instructor: User | None,
+    achieved_points: float,
+    evaluative: Counter,
+    interactive: Counter,
+) -> dict:
+    return {
+        "id": course.id,
+        "name": course.name,
+        "start_date": course.start_date,
+        "end_date": course.end_date,
+        "instructor": _dashboard_instructor(instructor),
+        "achieved_points": achieved_points,
+        "max_amount_of_points": course.max_amount_of_points,
+        "evaluative": {
+            "assignment_count": sum(evaluative.values()),
+            "submitted_count": evaluative["submitted"],
+            "active_not_submitted_count": evaluative["active_not_submitted"],
+            "upcoming_count": evaluative["upcoming"],
+            "missed_count": evaluative["missed"],
+        },
+        "interactive": {
+            "assignment_count": sum(interactive.values()),
+            "active_count": interactive["active"],
+            "upcoming_count": interactive["upcoming"],
+            "expired_count": interactive["expired"],
+        },
     }
 
 
-def get_student_dashboard(
-    db: Session, student_id: int, urgent_deadline_days: int
-) -> dict:
+def get_student_dashboard(db: Session, student_id: int) -> dict:
     now = _now()
-    urgent_before = now + timedelta(days=urgent_deadline_days)
     courses = retrieve_enrolled_courses(db, student_id)
     courses_by_id = {course.id: course for course in courses}
+    running_ids = {course.id for course in courses if _is_running(course, now)}
     assignments = retrieve_assignments_for_courses(db, list(courses_by_id))
     submissions = _submissions_by_assignment(db, student_id, assignments)
     mode_names = retrieve_submission_mode_names(db)
 
-    urgent = []
-    awaiting = []
-    active_count = 0
-    states: dict[int, dict[str, list[Assignment]]] = {}
-    # Assignments are ordered by deadline, so the urgent list is too.
+    not_submitted = []
+    active = []
+    current_evaluative_count = 0
+    awaiting_grade_count = 0
+    upcoming_interactive_count = 0
+    evaluative_counts: dict[int, Counter] = defaultdict(Counter)
+    interactive_counts: dict[int, Counter] = defaultdict(Counter)
+    # Assignments are ordered by deadline, so both lists are too.
     for assignment in assignments:
-        mode = mode_names[assignment.submission_mode_id]
-        submission = _latest_successful(submissions.get(assignment.id, []))
-        state = _assignment_state(assignment, submission, now)
-        states.setdefault(assignment.course_id, {}).setdefault(state, []).append(
-            assignment
-        )
+        running = assignment.course_id in running_ids
         item = {
             "id": assignment.id,
             "name": assignment.name,
             "course": _course_ref(courses_by_id[assignment.course_id]),
-            "submission_mode_name": mode,
         }
-        if state == "active_not_submitted":
-            active_count += 1
-            if assignment.end_date < urgent_before:
-                urgent.append(
-                    {
-                        **item,
-                        "start_date": assignment.start_date,
-                        "end_date": assignment.end_date,
-                    }
-                )
-        elif submission and _awaits_result(submission, mode):
-            awaiting.append({**item, "submitted_at": submission.submitted_at})
-    awaiting.sort(key=lambda a: (a["submitted_at"], a["id"]))
+        if mode_names[assignment.submission_mode_id] == EVALUATIVE_MODE:
+            uploads = submissions.get(assignment.id, [])
+            state = _evaluative_state(assignment, uploads, now)
+            evaluative_counts[assignment.course_id][state] += 1
+            current_evaluative_count += running
+            awaiting_grade_count += _awaits_grade(uploads)
+            if state == "active_not_submitted":
+                not_submitted.append({**item, "deadline": assignment.end_date})
+        else:
+            state = _time_state(assignment, now)
+            interactive_counts[assignment.course_id][state] += 1
+            upcoming_interactive_count += running and state == "upcoming"
+            if state == "active":
+                active.append({**item, "end_date": assignment.end_date})
 
     instructors = retrieve_assigned_instructors(db, student_id)
     course_cards = []
     for course in courses:
-        if not _is_running(course, now):
+        if course.id not in running_ids:
             continue
-        by_state = states.get(course.id, {})
-        instructor = instructors.get(course.id)
         points = retrieve_course_points(db, course.id, [student_id]).get(student_id)
         course_cards.append(
-            {
-                "id": course.id,
-                "name": course.name,
-                "start_date": course.start_date,
-                "end_date": course.end_date,
-                "instructor_name": _full_name(instructor),
-                "achieved_points": (points.achieved_points or 0) if points else 0,
-                "max_amount_of_points": course.max_amount_of_points,
-                "assignment_count": sum(len(items) for items in by_state.values()),
-                "submitted_count": len(by_state.get("submitted", [])),
-                "active_not_submitted_count": len(
-                    by_state.get("active_not_submitted", [])
-                ),
-                "upcoming_count": len(by_state.get("upcoming", [])),
-                "missed_count": len(by_state.get("missed", [])),
-                "next_deadline": _next_deadline(
-                    by_state.get("active_not_submitted", [])
-                ),
-            }
+            _course_card(
+                course,
+                instructors.get(course.id),
+                (points.achieved_points or 0) if points else 0,
+                evaluative_counts[course.id],
+                interactive_counts[course.id],
+            )
         )
 
     return {
         "server_time": now,
-        "urgent_deadline_days": urgent_deadline_days,
-        "summary": {
-            "active_not_submitted_count": active_count,
-            "urgent_count": len(urgent),
-            "awaiting_grade_count": len(awaiting),
+        "evaluative": {
+            "total_current_count": current_evaluative_count,
+            "awaiting_grade_count": awaiting_grade_count,
+            "not_submitted": not_submitted,
         },
-        "urgent_assignments": urgent,
-        "awaiting_grade_assignments": awaiting,
+        "interactive": {
+            "total_active_count": len(active),
+            "upcoming_count": upcoming_interactive_count,
+            "active": active,
+        },
         "courses": course_cards,
     }
 

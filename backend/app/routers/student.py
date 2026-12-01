@@ -1,4 +1,3 @@
-import re
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, status
@@ -31,8 +30,6 @@ from ..services.student_pages import (
     get_student_dashboard,
 )
 from ..utils.logger import logger
-
-MAX_URGENT_DEADLINE_DAYS = 30
 
 router = APIRouter(
     prefix="/students",
@@ -95,30 +92,15 @@ def _require_dashboard_student(
     return role
 
 
-def _parse_urgent_deadline_days(value: str | None) -> int:
-    if value is not None and re.fullmatch(r"[0-9]{1,2}", value):
-        if 1 <= int(value) <= MAX_URGENT_DEADLINE_DAYS:
-            return int(value)
-    raise ApiError(
-        400,
-        "INVALID_URGENT_DEADLINE_DAYS",
-        "urgent_deadline_days must be an integer between 1 and "
-        f"{MAX_URGENT_DEADLINE_DAYS}.",
-        data={"field": "urgent_deadline_days"},
-    )
-
-
 @router.get("/me/dashboard", response_model=GenericResponse)
 def retrieve_my_dashboard_endpoint(
     role: Annotated[Role, Depends(_require_dashboard_student)],
     current_user: Annotated[User, Depends(get_current_active_user)],
-    urgent_deadline_days: str | None = None,
     db: Session = Depends(get_db),
 ):
-    days = _parse_urgent_deadline_days(urgent_deadline_days)
     try:
         dashboard = StudentDashboardResponse.model_validate(
-            get_student_dashboard(db, current_user.id, days)
+            get_student_dashboard(db, current_user.id)
         ).model_dump(mode="json")
     except OperationalError:
         raise

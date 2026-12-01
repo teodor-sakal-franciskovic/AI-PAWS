@@ -21,32 +21,51 @@ class StudentPageCourseResponse(BaseModel):
     name: str
 
 
-class DashboardSummaryResponse(BaseModel):
-    active_not_submitted_count: int
-    urgent_count: int
+class DashboardAssignmentResponse(BaseModel):
+    id: int
+    name: str
+    course: StudentPageCourseResponse
+
+
+class NotSubmittedAssignmentResponse(DashboardAssignmentResponse):
+    deadline: UtcDatetime
+
+
+class ActiveAssignmentResponse(DashboardAssignmentResponse):
+    end_date: UtcDatetime
+
+
+class DashboardEvaluativeResponse(BaseModel):
+    total_current_count: int
     awaiting_grade_count: int
+    not_submitted: list[NotSubmittedAssignmentResponse]
 
 
-class UrgentAssignmentResponse(BaseModel):
+class DashboardInteractiveResponse(BaseModel):
+    total_active_count: int
+    upcoming_count: int
+    active: list[ActiveAssignmentResponse]
+
+
+class DashboardInstructorResponse(BaseModel):
     id: int
     name: str
-    course: StudentPageCourseResponse
-    submission_mode_name: str
-    start_date: UtcDatetime
-    end_date: UtcDatetime
+    surname: str
 
 
-class AwaitingGradeAssignmentResponse(BaseModel):
-    id: int
-    name: str
-    course: StudentPageCourseResponse
-    submission_mode_name: str
-    submitted_at: UtcDatetime
+class CourseEvaluativeCountsResponse(BaseModel):
+    assignment_count: int
+    submitted_count: int
+    active_not_submitted_count: int
+    upcoming_count: int
+    missed_count: int
 
 
-class NextDeadlineResponse(BaseModel):
-    assignment_names: list[str]
-    end_date: UtcDatetime
+class CourseInteractiveCountsResponse(BaseModel):
+    assignment_count: int
+    active_count: int
+    upcoming_count: int
+    expired_count: int
 
 
 class DashboardCourseResponse(BaseModel):
@@ -54,23 +73,17 @@ class DashboardCourseResponse(BaseModel):
     name: str
     start_date: UtcDatetime
     end_date: UtcDatetime
-    instructor_name: str | None
+    instructor: DashboardInstructorResponse | None
     achieved_points: float
     max_amount_of_points: float | None
-    assignment_count: int
-    submitted_count: int
-    active_not_submitted_count: int
-    upcoming_count: int
-    missed_count: int
-    next_deadline: NextDeadlineResponse | None
+    evaluative: CourseEvaluativeCountsResponse
+    interactive: CourseInteractiveCountsResponse
 
 
 class StudentDashboardResponse(BaseModel):
     server_time: UtcDatetime
-    urgent_deadline_days: int
-    summary: DashboardSummaryResponse
-    urgent_assignments: list[UrgentAssignmentResponse]
-    awaiting_grade_assignments: list[AwaitingGradeAssignmentResponse]
+    evaluative: DashboardEvaluativeResponse
+    interactive: DashboardInteractiveResponse
     courses: list[DashboardCourseResponse]
 
 

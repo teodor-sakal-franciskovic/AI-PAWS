@@ -1509,7 +1509,7 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
 |--------|---------------------------|-----------------------------------------------|----------------------------------------------|
 | POST   | `/batch`            | Bulk registration of students from a JSON list (built from manual entry, CSV/Excel import, or a clipboard paste — the FE normalizes all of those to the same JSON shape before sending)           | Student registration screen            |
 | GET    | `/search?email=&name=&surname=&faculty=&index=`            | Filterable search over registered students. Returns the full matching list, unpaginated (by design — the FE table handles filtering/sorting/pagination client-side)           | "Find my students" screen when building a group — filter by faculty/index/etc. before adding to a group            |
-| GET    | `/me/dashboard?urgent_deadline_days=3`            | The logged-in student's overview: counts, urgent and awaiting assignments, running courses           | Student home page            |
+| GET    | `/me/dashboard`            | The logged-in student's overview: evaluative and interactive assignments, running courses with counts           | Student home page            |
 | GET    | `/me/assignments/current/evaluative`            | The logged-in student's evaluative assignments with rules, status and grades           | "Current assignments", "Evaluative assignments" tab            |
 
 ### Body Examples
@@ -1603,61 +1603,80 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
 #### `GET /me/dashboard`
 ```json
 {
-  "server_time": "2026-11-26T09:00:00Z",
-  "urgent_deadline_days": 3,
-  "summary": { "active_not_submitted_count": 1, "urgent_count": 1, "awaiting_grade_count": 1 },
-  "urgent_assignments": [
-    {
-      "id": 101,
-      "name": "Nasleđivanje i polimorfizam",
-      "course": { "id": 10, "name": "Objektno-orijentisano programiranje" },
-      "submission_mode_name": "Evaluative mode",
-      "start_date": "2026-11-20T08:00:00Z",
-      "end_date": "2026-11-28T12:00:00Z"
-    }
-  ],
-  "awaiting_grade_assignments": [
-    {
-      "id": 102,
-      "name": "Klase i objekti",
-      "course": { "id": 10, "name": "Objektno-orijentisano programiranje" },
-      "submission_mode_name": "Evaluative mode",
-      "submitted_at": "2026-11-18T10:30:00Z"
-    }
-  ],
+  "server_time": "2026-12-01T13:49:34Z",
+  "evaluative": {
+    "total_current_count": 2,
+    "awaiting_grade_count": 1,
+    "not_submitted": [
+      {
+        "id": 21,
+        "name": "Zadatak 01",
+        "course": { "id": 13, "name": "Kurs Teodor 01" },
+        "deadline": "2026-12-09T00:00:00Z"
+      }
+    ]
+  },
+  "interactive": {
+    "total_active_count": 1,
+    "upcoming_count": 0,
+    "active": [
+      {
+        "id": 40,
+        "name": "Rekurzivne funkcije",
+        "course": { "id": 13, "name": "Kurs Teodor 01" },
+        "end_date": "2026-12-03T23:59:00Z"
+      }
+    ]
+  },
   "courses": [
     {
-      "id": 10,
-      "name": "Objektno-orijentisano programiranje",
-      "start_date": "2026-10-01T08:00:00Z",
-      "end_date": "2026-12-20T23:00:00Z",
-      "instructor_name": "Teodor Sakal Francišković",
-      "achieved_points": 0,
-      "max_amount_of_points": 40,
-      "assignment_count": 3,
-      "submitted_count": 1,
-      "active_not_submitted_count": 1,
-      "upcoming_count": 1,
-      "missed_count": 0,
-      "next_deadline": { "assignment_names": ["Nasleđivanje i polimorfizam"], "end_date": "2026-11-28T12:00:00Z" }
+      "id": 13,
+      "name": "Kurs Teodor 01",
+      "start_date": "2026-09-30T00:00:00Z",
+      "end_date": "2027-02-21T23:59:00Z",
+      "instructor": { "id": 7, "name": "Teodor", "surname": "Sakal Francišković" },
+      "achieved_points": 25,
+      "max_amount_of_points": 100,
+      "evaluative": {
+        "assignment_count": 2,
+        "submitted_count": 1,
+        "active_not_submitted_count": 1,
+        "upcoming_count": 0,
+        "missed_count": 0
+      },
+      "interactive": {
+        "assignment_count": 1,
+        "active_count": 1,
+        "upcoming_count": 0,
+        "expired_count": 0
+      }
     }
   ]
 }
 ```
-- `urgent_deadline_days` is a required integer from 1 to 30. An assignment is urgent if it's open, not submitted, and has more than zero and less than `urgent_deadline_days` × 24 hours left.
-- **Submitted** means the student has at least one upload that didn't fail (`PENDING` or `COMPLETED`).
-- `summary`, `urgent_assignments` and `awaiting_grade_assignments` cover every non-deleted course the student is in a group on. `courses` lists only the running ones (`start_date` ≤ now ≤ `end_date`), ordered by name.
-- `awaiting_grade_assignments`: evaluative assignments whose latest successful upload isn't graded, and interactive ones whose latest successful upload is still `PENDING`. Oldest upload first.
-- `instructor_name` is the instructor the student is assigned to on the course, or `null`. `max_amount_of_points` is `null` if the course has none set.
-- `next_deadline` is the earliest deadline among open, unsubmitted assignments, with every assignment sharing it, or `null`.
-- `400` `INVALID_URGENT_DEADLINE_DAYS` (`data.field`), `401` `UNAUTHORIZED`, `403` `STUDENT_DASHBOARD_FORBIDDEN` (not a student), `500` `STUDENT_DASHBOARD_ERROR`, `503` `SERVICE_UNAVAILABLE`.
+- No query parameters.
+- `server_time` is the reference time (UTC) for computing deadlines.
+- **Running** course: `start_date` ≤ `server_time` ≤ `end_date`. **Open** assignment: `start_date` ≤ `server_time` < `end_date`. **Upcoming**: `start_date` not reached yet.
+- **Submitted** means the student has at least one upload that didn't fail (`PENDING` or `COMPLETED`). A `FAILED` upload alone doesn't count.
+- `evaluative.total_current_count`: all evaluative assignments (upcoming, open and past deadline) in running courses; the same assignments as `GET /me/assignments/current/evaluative`.
+- `evaluative.not_submitted`: open, unsubmitted evaluative assignments, nearest `deadline` first. `deadline` is the assignment's end date (there are no per-student deadline extensions).
+- `evaluative.awaiting_grade_count`: evaluative assignments whose latest processed (`COMPLETED`) upload isn't graded, i.e. `IN_GRADING` or `NOT_GRADED`. An assignment whose only upload is still `PENDING` is submitted but not counted here yet.
+- `interactive.active`: all open interactive assignments, whether or not the student has uploaded anything, nearest `end_date` first. `total_active_count` is its length.
+- `interactive.upcoming_count`: upcoming interactive assignments in running courses.
+- `not_submitted`, `active` and `awaiting_grade_count` cover every non-deleted course the student is in a group on.
+- `courses` lists only the running ones, ordered by name.
+  - `instructor` is the instructor the student is assigned to on the course, or `null`. The FE orders `name` and `surname` for the selected language.
+  - `max_amount_of_points` is `null` if the course has none set.
+  - `evaluative`: `assignment_count` = `submitted_count` + `active_not_submitted_count` + `upcoming_count` + `missed_count` (`missed` = past deadline, not submitted).
+  - `interactive`: `assignment_count` = `active_count` + `upcoming_count` + `expired_count`, by dates only.
+- `401` `UNAUTHORIZED`, `403` `STUDENT_DASHBOARD_FORBIDDEN` (not a student), `500` `STUDENT_DASHBOARD_ERROR`, `503` `SERVICE_UNAVAILABLE`.
 
 #### `GET /me/assignments/current/evaluative`
 - `data` is `{ "server_time", "fulfillment_scale", "assignments" }`. `fulfillment_scale` is the same as on the instructor's evaluation page.
 - **Current** means all evaluative assignments in running courses (course `start_date` ≤ now ≤ `end_date`): upcoming, open and past deadline. One flat `assignments` array, ordered by deadline.
 - The backend doesn't group assignments or compute a deadline category. The frontend derives it from the assignment's `start_date`, `end_date` and `server_time`.
 - Each assignment: `id`, `name`, `course`, `start_date`, `end_date`, `max_points`, `submission_mode_name`, `status`, `submission`. `status` follows the table under `GET /assignments/active`, based on the latest upload, so an upcoming assignment with no upload is `NOT_SUBMITTED`.
-- `course` has the course's `id`, `name`, `start_date`, `end_date` (dates in the same UTC format as the assignment's) and `instructor_name`, the instructor the logged-in student is assigned to on that course, or `null` (same as on the dashboard):
+- `course` has the course's `id`, `name`, `start_date`, `end_date` (dates in the same UTC format as the assignment's) and `instructor_name`, the full name of the instructor the logged-in student is assigned to on that course, or `null`:
 ```json
 "course": {
   "id": 2,
