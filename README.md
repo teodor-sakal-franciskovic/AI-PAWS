@@ -95,6 +95,7 @@ multipart/form-data with a single "file" field containing the PDF
 [{
   "id": 1,
   "name": "Final Research Essay",
+  "description": "Write a 2000-word essay on the causes of the French Revolution.",
   "start_date": "2025-06-01T09:00:00Z",
   "end_date": "2025-06-15T23:59:00Z",
   "course": { "id": 10, "name": "Academic Writing", "achieved_points": 26.4, "max_points": 45 },
@@ -144,6 +145,7 @@ multipart/form-data with a single "file" field containing the PDF
 [{
   "id": 1,
   "name": "Final Research Essay",
+  "description": "Write a 2000-word essay on the causes of the French Revolution.",
   "start_date": "2025-06-01T09:00:00Z",
   "end_date": "2025-06-15T23:59:00Z",
   "course": { "id": 10, "name": "Academic Writing", "achieved_points": 26.4, "max_points": 45 },
@@ -197,6 +199,7 @@ multipart/form-data with a single "file" field containing the PDF
     "assignment": {
       "id": 201,
       "name": "Results",
+      "description": "Summarize the results and outline future work.",
       "start_date": "2026-03-01T00:00:00",
       "end_date": "2026-12-01T00:00:00"
     },
@@ -245,6 +248,7 @@ multipart/form-data with a single "file" field containing the PDF
 - The rules graded are those of the assignment's rule groups. Rules with `include_in_prompt: false` aren't sent to the AI — their row is still created, with no AI grade, for the instructor to grade.
 - How the AI grades: one LLM call per rule group, with the results merged by rule ID. The first group runs on its own and the rest then run in parallel, because the shared paper text can only be read from the prompt cache once the first call has finished. A group whose answer is invalid is retried on its own, up to 3 attempts in total. If a group still has no valid answer, the submission becomes `FAILED`.
 - Each call grades only its own group, but also sees the names and descriptions of all the assignment's rules that are sent to the AI, so a grade or suggestion doesn't contradict another group's rule.
+- If the assignment has a `description`, it's sent to the AI in every call as extra context about the task. It isn't a rule: the AI is told the rules alone decide the grades. The description is read when the submission is graded, so a later edit applies to new submissions only.
 - Hyphens, spacing and line breaks that PDF extraction could have caused aren't graded.
 - Explanations are written in the course's `feedback_language`, addressed to the student in a formal tone with no gendered forms. A rule graded 2 gets one sentence on what satisfies it. A rule graded 1 or 0 gets at most three sentences: why the grade was reduced, what is missing, and a concrete example of the fix on an unrelated topic, so the student's own text is never rewritten.
 - The student's history (knowledge profile) plays no part in evaluative grading.
@@ -653,6 +657,7 @@ data part is None, only the message gets returned.
   "assignments": [
     {
       "name": "HTML & CSS Fundamentals",
+      "description": "Build a semantic page and style it with CSS.",
       "start_date": "2026-03-02T00:00:00.000Z",
       "end_date": "2026-03-22T23:59:59.000Z",
       "submission_mode_id": 3,
@@ -664,8 +669,10 @@ data part is None, only the message gets returned.
   ]
 }
 ```
+- An assignment's `description` is optional text shown to students and instructors. Whitespace is trimmed, and an empty or missing value is stored as `null`.
 #### `PUT /{course_id}`
 - Same shape as `POST /`, except assignments may carry an `id` (update) or omit it (create); any existing assignment not present in the payload is deleted.
+- An assignment's `description` is replaced like every other field: leave it out (or send `null`) and the stored one is cleared.
 #### `POST /{course_id}/submissions/{submission_id}/evaluation/final` and `PUT /{course_id}/submissions/{submission_id}/evaluation/final`
 ```json
 {
@@ -745,6 +752,7 @@ data part is None, only the message gets returned.
       {
         "id": 1,
         "name": "HTML & CSS Fundamentals",
+        "description": "Build a semantic page and style it with CSS.",
         "start_date": "2026-03-02T00:00:00Z",
         "end_date": "2026-03-22T23:59:59Z",
         "submission_mode_id": 3,
@@ -824,6 +832,7 @@ data part is None, only the message gets returned.
     {
       "id": 201,
       "name": "Zadatak 1",
+      "description": "Opis zadatka.",
       "start_date": "2026-08-03T00:00:00",
       "end_date": "2026-08-07T00:00:00",
       "submission_mode_id": 1,
@@ -912,6 +921,7 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
           "assignment": {
             "id": 201,
             "name": "Poglavlje Problem 2026 (Evaluativni)",
+            "description": "Opis zadatka.",
             "start_date": "2026-03-23T00:00:00",
             "end_date": "2026-04-06T23:59:00",
             "max_points": 22.5
@@ -980,6 +990,7 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
   "assignment": {
     "id": 201,
     "name": "Poglavlje Problem 2026 (Evaluativni)",
+    "description": "Opis zadatka.",
     "start_date": "2026-03-23T00:00:00",
     "end_date": "2026-04-06T23:59:00",
     "max_points": 22.5
@@ -1675,7 +1686,7 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
 - `data` is `{ "server_time", "fulfillment_scale", "assignments" }`. `fulfillment_scale` is the same as on the instructor's evaluation page.
 - **Current** means all evaluative assignments in running courses (course `start_date` ≤ now ≤ `end_date`): upcoming, open and past deadline. One flat `assignments` array, ordered by deadline.
 - The backend doesn't group assignments or compute a deadline category. The frontend derives it from the assignment's `start_date`, `end_date` and `server_time`.
-- Each assignment: `id`, `name`, `course`, `start_date`, `end_date`, `max_points`, `submission_mode_name`, `status`, `submission`. `status` follows the table under `GET /assignments/active`, based on the latest upload, so an upcoming assignment with no upload is `NOT_SUBMITTED`.
+- Each assignment: `id`, `name`, `description` (the assignment's description, or `null`), `course`, `start_date`, `end_date`, `max_points`, `submission_mode_name`, `status`, `submission`. `status` follows the table under `GET /assignments/active`, based on the latest upload, so an upcoming assignment with no upload is `NOT_SUBMITTED`.
 - `course` has the course's `id`, `name`, `start_date`, `end_date` (dates in the same UTC format as the assignment's) and `instructor_name`, the full name of the instructor the logged-in student is assigned to on that course, or `null`:
 ```json
 "course": {
@@ -1688,7 +1699,7 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
 ```
 - Unless `GRADED`: `rule_groups` (current setup) is on the **assignment**, and `submission` is `{}` if nothing was uploaded, otherwise `id`, `submitted_at`, and `achieved_points`, `achieved_points_percentage`, `graded_by` all `null`.
 - When `GRADED`: the assignment has no `rule_groups`. `submission` has `id`, `submitted_at`, `achieved_points`, `achieved_points_percentage` (0–1), `graded_by`, and `rule_groups` with the rules that were graded.
-- Rule group: `id`, `name`, `percentage_of_points_in_assignment`, `max_points`, `rules`; graded ones add `achieved_points`. Rule: `id`, `name`, `user_description`, `max_points` (the group's points split equally); graded ones add `achieved_points`, `fulfillment_value`, `feedback_text`.
+- Rule group: `id`, `name`, `percentage_of_points_in_assignment`, `max_points`, `rules`; graded ones add `achieved_points`. Rule: `id`, `name`, `user_description`, `generated_description` (the more precise version of it, `null` until generated), `max_points` (the group's points split equally); graded ones add `achieved_points`, `fulfillment_value`, `feedback_text`.
 - Points are rounded to 2 decimals, so rules may differ from their group's total by 0.01. All `max_points` are `null` if the course or assignment has no points set.
 - `401` `UNAUTHORIZED` (missing/invalid token), `403` `FORBIDDEN` (not a student), `500` `INTERNAL_SERVER_ERROR`, `503` `SERVICE_UNAVAILABLE`.
 

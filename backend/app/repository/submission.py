@@ -161,6 +161,7 @@ def retrieve_completed_evaluative_submissions(
             Submission.fulfillment_ratio,
             Assignment.id.label("assignment_id"),
             Assignment.name.label("assignment_name"),
+            Assignment.description.label("assignment_description"),
             Assignment.start_date.label("assignment_start_date"),
             Assignment.end_date.label("assignment_end_date"),
             SubmissionPoints.max_points,

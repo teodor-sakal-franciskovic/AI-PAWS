@@ -255,6 +255,7 @@ def _open_rule_groups(
                     "id": row.rule_id,
                     "name": row.rule_name,
                     "user_description": row.user_description,
+                    "generated_description": row.generated_description,
                     "max_points": _rule_max_points(group_max[group_id], len(rows)),
                 }
                 for row in rows
@@ -276,6 +277,7 @@ def _graded_rule(rule, group_max: float | None, rules_count: int) -> dict:
         "id": rule.rule_id,
         "name": rule.rule_name,
         "user_description": rule.rule_description,
+        "generated_description": rule.rule_generated_description,
         "max_points": _rule_max_points(group_max, rules_count),
         "achieved_points": points_for(value / (MAX_RULE_GRADE * rules_count), group_max)
         if value is not None
@@ -357,6 +359,7 @@ def _evaluative_assignment(
     item = {
         "id": assignment.id,
         "name": assignment.name,
+        "description": assignment.description,
         "course": {
             **_course_ref(course),
             "start_date": course.start_date,

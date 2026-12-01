@@ -2,12 +2,21 @@ import enum
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from .rule_group import RuleGroupLink, RuleGroupResponse
 
 
-class AssignmentCreate(BaseModel):
+class AssignmentInput(BaseModel):
+    description: str | None = None
+
+    @field_validator("description")
+    @classmethod
+    def _blank_description_is_none(cls, value: str | None) -> str | None:
+        return (value or "").strip() or None
+
+
+class AssignmentCreate(AssignmentInput):
     name: str
     start_date: datetime
     end_date: datetime
@@ -27,7 +36,7 @@ class AssignmentResponse(BaseModel):
     chapter_name: str
 
 
-class AssignmentUpdate(BaseModel):
+class AssignmentUpdate(AssignmentInput):
     id: int | None = None
     name: str
     start_date: datetime
@@ -40,6 +49,7 @@ class AssignmentUpdate(BaseModel):
 class AssignmentDetailResponse(BaseModel):
     id: int
     name: str
+    description: str | None = None
     start_date: datetime
     end_date: datetime
     submission_mode_id: int
@@ -61,6 +71,7 @@ class OverviewRuleGroupResponse(BaseModel):
 class OverviewAssignmentResponse(BaseModel):
     id: int
     name: str
+    description: str | None = None
     start_date: datetime
     end_date: datetime
     submission_mode_id: int
@@ -82,6 +93,7 @@ class SubmissionOverviewResponse(BaseModel):
 class AssignmentRulesAssignmentResponse(BaseModel):
     id: int
     name: str
+    description: str | None = None
     start_date: datetime
     end_date: datetime
 
@@ -112,6 +124,7 @@ class StudentCourseResponse(BaseModel):
 class SubmittedSubmissionForAssignmentResponse(BaseModel):
     id: int
     name: str
+    description: str | None = None
     start_date: datetime
     end_date: datetime
     course: StudentCourseResponse

@@ -28,6 +28,7 @@ class EvaluationStudentResponse(BaseModel):
 class EvaluationAssignmentResponse(BaseModel):
     id: int
     name: str
+    description: str | None = None
     start_date: datetime
     end_date: datetime
     max_points: float | None = None

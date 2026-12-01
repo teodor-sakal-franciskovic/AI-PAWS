@@ -118,6 +118,7 @@ def _build_assignment_responses(
             SubmittedSubmissionForAssignmentResponse(
                 id=assignment.id,
                 name=assignment.name,
+                description=assignment.description,
                 start_date=assignment.start_date,
                 end_date=assignment.end_date,
                 course=courses[assignment.course_id],
@@ -217,6 +218,7 @@ def get_assignment_rules(
         "assignment": {
             "id": assignment.id,
             "name": assignment.name,
+            "description": assignment.description,
             "start_date": assignment.start_date,
             "end_date": assignment.end_date,
         },
@@ -247,6 +249,7 @@ def get_submission_overview(db: Session, course_id: int, instructor_id: int) -> 
             {
                 "id": assignment.id,
                 "name": assignment.name,
+                "description": assignment.description,
                 "start_date": assignment.start_date,
                 "end_date": assignment.end_date,
                 "submission_mode_id": assignment.submission_mode_id,

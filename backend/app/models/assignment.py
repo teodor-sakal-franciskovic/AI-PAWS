@@ -10,6 +10,7 @@ class Assignment(AcademicWritingSchema):
     name = Column("name", String, nullable=False)
     start_date = Column("start_date", TIMESTAMP, nullable=False)
     end_date = Column("end_date", TIMESTAMP, nullable=False)
+    description = Column("description", String, nullable=True)
     submission_mode_id = Column(
         "submission_mode_id", Integer, ForeignKey("submission_mode.id")
     )

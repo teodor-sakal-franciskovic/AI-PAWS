@@ -228,7 +228,12 @@ def request_evaluation(
         (
             sorted(rule.rule_id for rule in group_rules),
             generate_evaluative_user_prompt(
-                template, assignment.name, submission.text, group_rules, rules
+                template,
+                assignment.name,
+                submission.text,
+                group_rules,
+                rules,
+                assignment.description,
             ),
         )
         for group_rules in rules_by_group.values()

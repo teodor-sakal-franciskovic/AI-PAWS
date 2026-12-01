@@ -95,6 +95,7 @@ class CurrentRuleResponse(BaseModel):
     id: int
     name: str
     user_description: str | None
+    generated_description: str | None
     max_points: float | None
     achieved_points: float | None = None
     fulfillment_value: int | None = None
@@ -130,6 +131,7 @@ class CurrentCourseResponse(StudentPageCourseResponse):
 class CurrentEvaluativeAssignmentResponse(BaseModel):
     id: int
     name: str
+    description: str | None
     course: CurrentCourseResponse
     start_date: UtcDatetime
     end_date: UtcDatetime

@@ -83,6 +83,7 @@ def create_and_populate_course(db: Session, data: CourseCreate, user_id: int) ->
         )
         assignment = Assignment(
             name=assignment_data.name,
+            description=assignment_data.description,
             start_date=assignment_data.start_date,
             end_date=assignment_data.end_date,
             submission_mode_id=assignment_data.submission_mode_id,
@@ -199,6 +200,7 @@ def update_course(
         if assignment_data.id and assignment_data.id in existing_assignment_map:
             assignment = existing_assignment_map[assignment_data.id]
             assignment.name = assignment_data.name
+            assignment.description = assignment_data.description
             assignment.start_date = assignment_data.start_date
             assignment.end_date = assignment_data.end_date
             assignment.submission_mode_id = assignment_data.submission_mode_id
@@ -206,6 +208,7 @@ def update_course(
         else:
             assignment = Assignment(
                 name=assignment_data.name,
+                description=assignment_data.description,
                 start_date=assignment_data.start_date,
                 end_date=assignment_data.end_date,
                 submission_mode_id=assignment_data.submission_mode_id,
@@ -397,6 +400,7 @@ def retrieve_course_detail(db: Session, course_id: int) -> dict | None:
             {
                 "id": assignment.id,
                 "name": assignment.name,
+                "description": assignment.description,
                 "start_date": assignment.start_date,
                 "end_date": assignment.end_date,
                 "submission_mode_id": assignment.submission_mode_id,

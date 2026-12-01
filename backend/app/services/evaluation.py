@@ -193,6 +193,7 @@ def get_submission_evaluation(
         "assignment": {
             "id": assignment.id,
             "name": assignment.name,
+            "description": assignment.description,
             "start_date": assignment.start_date,
             "end_date": assignment.end_date,
             "max_points": max_points,

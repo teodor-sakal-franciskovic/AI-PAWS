@@ -140,6 +140,7 @@ def _grading_submission(row) -> dict:
         "assignment": {
             "id": row.assignment_id,
             "name": row.assignment_name,
+            "description": row.assignment_description,
             "start_date": row.assignment_start_date,
             "end_date": row.assignment_end_date,
             "max_points": row.max_points,

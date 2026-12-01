@@ -63,7 +63,16 @@ def generate_evaluative_user_prompt(
     paper_text: str,
     rules: list,
     all_rules: list,
+    assignment_description: str | None = None,
 ):
+    description = (assignment_description or "").replace(
+        "</assignment_description>", ""
+    ).strip()
+    description_block = (
+        f"<assignment_description>\n{description}\n</assignment_description>\n\n"
+        if description
+        else ""
+    )
     rule_group_criteria = "\n".join(
         f'<rule id="{rule.rule_id}" name="{rule.rule_name}">\n{rule.rule_description}\n</rule>'
         for rule in rules
@@ -74,6 +83,7 @@ def generate_evaluative_user_prompt(
             "type": "text",
             "text": shared_text.format(
                 assignment_name=assignment_name,
+                assignment_description=description_block,
                 paper_text=paper_text.replace("</paper>", ""),
                 all_rules="\n".join(
                     f"- {rule.rule_name}: {rule.user_description or ''}"
