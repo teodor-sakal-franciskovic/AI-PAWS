@@ -24,7 +24,11 @@ def _validate_rule_group_links(db: Session, assignments: list) -> None:
     }
     if not referenced_ids:
         return
-    existing = {rg.id for rg in retrieve_rule_groups_by_ids(db, list(referenced_ids))}
+    # Share-locked, so a rule group can't be deleted while this course is saved.
+    existing = {
+        rg.id
+        for rg in retrieve_rule_groups_by_ids(db, list(referenced_ids), share_lock=True)
+    }
     missing = referenced_ids - existing
     if missing:
         raise ApiError(

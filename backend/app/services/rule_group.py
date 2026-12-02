@@ -154,7 +154,22 @@ def compile_rule_group(db: Session, rule_group_id: int, llm) -> None:
 
 
 def delete_rule_group(db: Session, rule_group_id: int) -> None:
-    rule_group = retrieve_by_id(db, rule_group_id)
+    # Locked, so a course can't start using the rule group between the check and
+    # the delete (saving a course share-locks the rule groups it links).
+    rule_group = retrieve_by_id(db, rule_group_id, lock=True)
     if not rule_group:
         raise ApiError(404, "RULE_GROUP_NOT_FOUND", "Rule group not found.")
+    courses = retrieve_courses_for_rule_group(db, rule_group_id)
+    if courses:
+        raise ApiError(
+            409,
+            "RULE_GROUP_IN_USE",
+            "The rule group is used by assignments and can't be deleted.",
+            data={
+                "courses": [
+                    {"id": course.id, "name": course.name}
+                    for course in sorted(courses, key=lambda c: (c.name, c.id))
+                ]
+            },
+        )
     soft_delete(db, rule_group)

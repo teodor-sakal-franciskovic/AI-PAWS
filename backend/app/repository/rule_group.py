@@ -38,22 +38,30 @@ def retrieve_all_for_instructor(db: Session, user_id: int) -> list[RuleGroup]:
     )
 
 
-def retrieve_by_id(db: Session, rule_group_id: int) -> RuleGroup | None:
-    return (
-        db.query(RuleGroup)
-        .filter(RuleGroup.id == rule_group_id, RuleGroup.is_active.is_(True))
-        .first()
+def retrieve_by_id(
+    db: Session, rule_group_id: int, lock: bool = False
+) -> RuleGroup | None:
+    """With lock=True the row stays locked until the end of the transaction."""
+    query = db.query(RuleGroup).filter(
+        RuleGroup.id == rule_group_id, RuleGroup.is_active.is_(True)
     )
+    if lock:
+        query = query.with_for_update()
+    return query.first()
 
 
-def retrieve_by_ids(db: Session, rule_group_ids: list[int]) -> list[RuleGroup]:
+def retrieve_by_ids(
+    db: Session, rule_group_ids: list[int], share_lock: bool = False
+) -> list[RuleGroup]:
+    """With share_lock=True the rows can't be deleted until the transaction ends."""
     if not rule_group_ids:
         return []
-    return (
-        db.query(RuleGroup)
-        .filter(RuleGroup.id.in_(rule_group_ids), RuleGroup.is_active.is_(True))
-        .all()
+    query = db.query(RuleGroup).filter(
+        RuleGroup.id.in_(rule_group_ids), RuleGroup.is_active.is_(True)
     )
+    if share_lock:
+        query = query.with_for_update(read=True)
+    return query.all()
 
 
 def retrieve_rules_for_rule_group(db: Session, rule_group_id: int) -> list[Rule]:

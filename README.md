@@ -1204,7 +1204,16 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
 #### `DELETE /{rule_group_id}`
 - `204 No Content` on success.
 - `404 Not Found`, code `RULE_GROUP_NOT_FOUND`, if it doesn't exist or was already deleted.
-- Deleting a rule group does not affect courses/assignments that already link it — it just stops appearing in `GET /` and can't be linked into *new* courses (`POST`/`PUT /courses` will 400 if you try).
+- `409 Conflict`, code `RULE_GROUP_IN_USE`, if an assignment of a (non-deleted) course still links the rule group. Nothing is deleted, and the courses that use it are listed in `data`. Remove the rule group from those assignments (`PUT /courses/{course_id}`) first. `number_of_courses` on the rule group (`GET /`) is how many courses use it; `0` means it can be deleted.
+```json
+{
+  "code": "RULE_GROUP_IN_USE",
+  "message": "The rule group is used by assignments and can't be deleted.",
+  "data": { "courses": [ { "id": 10, "name": "Web Programming" } ] }
+}
+```
+- A rule group is only deletable while no assignment links it, so every assignment keeps all its rule groups and the percentages still add up. Links in deleted courses don't count.
+- Saving a course and deleting a rule group are serialised, so a delete racing with a course save either fails with `409` or makes the save fail with `400` (rule group not found); neither leaves a broken link.
 
 #### `GET /`
 ```json
