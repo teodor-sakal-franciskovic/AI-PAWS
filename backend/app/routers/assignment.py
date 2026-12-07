@@ -17,7 +17,7 @@ from ..services.assignment import (
     retrieve_previous_assignments_for_student,
     retrieve_assignments,
 )
-from ..services.chapter import extract_pdf_to_markdown, retrieve_chapter_object_by_id
+from ..services.chapter import extract_pdf, retrieve_chapter_object_by_id
 from ..services.submission import create_evaluative_submission, save_submission
 
 from ..tasks.assignment import retrieve_llm_grading, retrieve_llm_feedback
@@ -152,7 +152,7 @@ def upload_chapter_interactive(
     chapter = retrieve_chapter_object_by_id(db, chapter_id)
     chapter_name: str = chapter.name.lower()
     file_bytes = anyio.run(file.read)
-    markdown_text = extract_pdf_to_markdown(file_bytes)
+    markdown_text = extract_pdf(file_bytes).markdown
     submission: Submission = save_submission(
         db,
         markdown_text,

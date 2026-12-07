@@ -368,6 +368,8 @@ def _evaluative_assignment(
         },
         "start_date": assignment.start_date,
         "end_date": assignment.end_date,
+        "min_words": assignment.min_words,
+        "max_words": assignment.max_words,
         "max_points": max_points,
         "submission_mode_name": EVALUATIVE_MODE,
         "status": status,

@@ -9,6 +9,8 @@ from ..schemas.feedback import InteractiveFeedbackResponse
 from ..repository.rule import retrieve_by_id
 from ..utils.logger import logger
 
+RULE_FULFILLED_TEXT = "Pravilo je važeće"
+
 
 def generate_initial_interactive_mode_feedbacks(
     db: Session,
@@ -63,10 +65,12 @@ def generate_evaluative_mode_feedbacks_and_fulfillments(
         llm_evaluation = llm_evaluations_by_rule.get(rule.rule_id)
         grade = llm_evaluation.grade if llm_evaluation else None
         logger.info(f"Matching LLM rule evaluation for rule {rule.rule_id}: grade {grade}")
-        feedback = Feedback(
-            feedback_text=llm_evaluation.grade_explanation if llm_evaluation else "",
-            rule_id=rule.rule_id,
-        )
+        if grade == 2:
+            # Always the same sentence, so it isn't left to the LLM.
+            feedback_text = RULE_FULFILLED_TEXT
+        else:
+            feedback_text = llm_evaluation.grade_explanation if llm_evaluation else ""
+        feedback = Feedback(feedback_text=feedback_text, rule_id=rule.rule_id)
         db.add(feedback)
         db.flush()
         db.add(

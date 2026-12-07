@@ -14,6 +14,7 @@ from ..models.rule import Rule
 from ..models.rule_group import RuleGroup
 from ..models.submission_mode import SubmissionMode
 from ..models.user import User
+from ..repository.interactive import retrieve_assignment_ids_with_student_work
 from ..repository.rule_group import retrieve_by_ids as retrieve_rule_groups_by_ids
 from ..schemas.course import CourseCreate, CourseUpdate
 
@@ -57,6 +58,28 @@ def _validate_language_ids(
         )
 
 
+def _check_removable(db: Session, course: Course, data: CourseUpdate) -> None:
+    """An assignment a student has written in can't be removed from the course."""
+    kept = {a.id for a in data.assignments if a.id is not None}
+    removed = [
+        a
+        for a in db.query(Assignment).filter(Assignment.course_id == course.id).all()
+        if a.id not in kept
+    ]
+    used = retrieve_assignment_ids_with_student_work(db, [a.id for a in removed])
+    if used:
+        raise ApiError(
+            409,
+            "ASSIGNMENT_HAS_STUDENT_WORK",
+            "Students have already written in an assignment that would be removed.",
+            data={
+                "assignments": [
+                    {"id": a.id, "name": a.name} for a in removed if a.id in used
+                ]
+            },
+        )
+
+
 def create_and_populate_course(db: Session, data: CourseCreate, user_id: int) -> Course:
     _validate_rule_group_links(db, data.assignments)
     _validate_language_ids(db, data.feedback_language_id, data.submission_language_ids)
@@ -92,6 +115,9 @@ def create_and_populate_course(db: Session, data: CourseCreate, user_id: int) ->
             end_date=assignment_data.end_date,
             submission_mode_id=assignment_data.submission_mode_id,
             percentage_of_points_in_course=percentage,
+            min_words=assignment_data.min_words,
+            max_words=assignment_data.max_words,
+            builds_on_previous=assignment_data.builds_on_previous,
             course_id=course.id,
         )
         db.add(assignment)
@@ -165,6 +191,7 @@ def update_course(
 ) -> Course:
     _validate_rule_group_links(db, data.assignments)
     _validate_language_ids(db, data.feedback_language_id, data.submission_language_ids)
+    _check_removable(db, course, data)
 
     course.name = data.name
     course.start_date = data.start_date
@@ -209,6 +236,9 @@ def update_course(
             assignment.end_date = assignment_data.end_date
             assignment.submission_mode_id = assignment_data.submission_mode_id
             assignment.percentage_of_points_in_course = percentage
+            assignment.min_words = assignment_data.min_words
+            assignment.max_words = assignment_data.max_words
+            assignment.builds_on_previous = assignment_data.builds_on_previous
         else:
             assignment = Assignment(
                 name=assignment_data.name,
@@ -217,6 +247,9 @@ def update_course(
                 end_date=assignment_data.end_date,
                 submission_mode_id=assignment_data.submission_mode_id,
                 percentage_of_points_in_course=percentage,
+                min_words=assignment_data.min_words,
+                max_words=assignment_data.max_words,
+                builds_on_previous=assignment_data.builds_on_previous,
                 course_id=course.id,
             )
             db.add(assignment)
@@ -410,6 +443,9 @@ def retrieve_course_detail(db: Session, course_id: int) -> dict | None:
                 "submission_mode_id": assignment.submission_mode_id,
                 "submission_mode_name": submission_mode.name if submission_mode else "",
                 "percentage_of_points_in_course": assignment.percentage_of_points_in_course,
+                "min_words": assignment.min_words,
+                "max_words": assignment.max_words,
+                "builds_on_previous": assignment.builds_on_previous,
                 "rule_groups": rule_groups,
             }
         )

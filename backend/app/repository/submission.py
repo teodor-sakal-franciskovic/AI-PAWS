@@ -164,6 +164,8 @@ def retrieve_completed_evaluative_submissions(
             Assignment.description.label("assignment_description"),
             Assignment.start_date.label("assignment_start_date"),
             Assignment.end_date.label("assignment_end_date"),
+            Assignment.min_words.label("assignment_min_words"),
+            Assignment.max_words.label("assignment_max_words"),
             SubmissionPoints.max_points,
             SubmissionPoints.final_points,
         )

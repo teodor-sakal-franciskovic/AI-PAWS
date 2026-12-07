@@ -11,7 +11,7 @@ from ..repository.group import (
     retrieve_student_ids_in_course_groups,
 )
 from ..repository.rule import retrieve_rules_for_assignment
-from .chapter import extract_pdf_to_markdown
+from .chapter import extract_pdf
 from .course import require_course_access
 from ..repository.submission_mode import (
     retrieve_by_name as retrieve_submission_mode_by_name,
@@ -23,6 +23,7 @@ from ..repository.submission import (
 )
 from ..repository.user_course_points import retrieve_course_points
 from ..utils.logger import logger
+from ..utils.words import check_pdf_word_limits
 
 
 def save_submission(
@@ -93,13 +94,15 @@ def create_evaluative_submission(
     if content_type != PDF_CONTENT_TYPE:
         raise ApiError(400, "VALIDATION_ERROR", "The file must be a PDF.")
     try:
-        extracted_text = extract_pdf_to_markdown(file_bytes)
+        paper = extract_pdf(file_bytes)
     except HTTPException:
         raise ApiError(400, "VALIDATION_ERROR", "The PDF couldn't be read.")
+    # Before anything is stored or sent to the LLM.
+    check_pdf_word_limits(paper.countable, assignment.min_words, assignment.max_words)
 
     submission = save_submission(
         db,
-        extracted_text,
+        paper.markdown,
         "Evaluative mode",
         student_id,
         assignment_id,
@@ -143,6 +146,8 @@ def _grading_submission(row) -> dict:
             "description": row.assignment_description,
             "start_date": row.assignment_start_date,
             "end_date": row.assignment_end_date,
+            "min_words": row.assignment_min_words,
+            "max_words": row.assignment_max_words,
             "max_points": row.max_points,
         },
         "result": result,

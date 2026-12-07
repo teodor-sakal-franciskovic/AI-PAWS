@@ -96,6 +96,66 @@ def generate_evaluative_user_prompt(
     ]
 
 
+def generate_interactive_check_prompt(
+    prompt_template: PromptTemplate,
+    assignment_name: str,
+    assignment_description: str | None,
+    all_rules: list,
+    previous_text: str,
+    student_text: str,
+    partial: bool,
+    rules: list,
+):
+    """Three blocks: what every check of the assignment shares (cached for an hour),
+    the texts shared by the parallel calls of one check, and this call's rules."""
+
+    def clean(value: str | None, tag: str) -> str:
+        return (value or "").replace(f"</{tag}>", "").strip()
+
+    def block(tag: str, value: str) -> str:
+        return f"<{tag}>\n{value}\n</{tag}>\n\n" if value else ""
+
+    shared, texts, criteria = prompt_template.user_text.split("{cache_break}")
+    return [
+        {
+            "type": "text",
+            "text": shared.format(
+                assignment_name=assignment_name,
+                assignment_description=block(
+                    "assignment_description",
+                    clean(assignment_description, "assignment_description"),
+                ),
+                all_rules="\n".join(
+                    f"- {rule.rule_name}: {rule.user_description or ''}"
+                    for rule in all_rules
+                ),
+            ),
+            "cache_control": {"type": "ephemeral", "ttl": "1h"},
+        },
+        {
+            "type": "text",
+            "text": texts.format(
+                previous_text=block(
+                    "previous_text", clean(previous_text, "previous_text")
+                ),
+                completeness="partial" if partial else "whole",
+                # Not stripped: anchors are searched in the text as sent.
+                student_text=student_text.replace("</student_text>", ""),
+            ),
+            "cache_control": {"type": "ephemeral"},
+        },
+        {
+            "type": "text",
+            "text": criteria.format(
+                rule_group_criteria="\n".join(
+                    f'<rule id="{rule.rule_id}" name="{rule.rule_name}">\n{rule.rule_description}\n</rule>'
+                    for rule in rules
+                )
+            ),
+        },
+    ]
+
+
 def generate_rule_compilation_user_prompt(
     prompt_template: PromptTemplate,
     rule_group_name: str,
@@ -132,7 +192,7 @@ def generate_additional_interactive_user_prompt(
     return user_prompt
 
 
-def call_llm(llm, response_schema, system_prompt, user_prompt):
+def call_llm(llm, response_schema, system_prompt, user_prompt, on_start=None):
     with llm.beta.messages.stream(
         model=settings.llm_name,
         max_tokens=LLM_MAX_TOKENS,
@@ -143,6 +203,10 @@ def call_llm(llm, response_schema, system_prompt, user_prompt):
         system=system_prompt,
         messages=[{"role": "user", "content": user_prompt}],
     ) as stream:
+        if on_start:
+            for _ in stream:
+                on_start()
+                break
         message = stream.get_final_message()
     usage = message.usage
     logger.info(
@@ -160,11 +224,15 @@ def call_llm(llm, response_schema, system_prompt, user_prompt):
     return message.parsed_output
 
 
-def call_llm_with_checks(llm, response_schema, system_prompt, user_prompt, required_check):
+def call_llm_with_checks(
+    llm, response_schema, system_prompt, user_prompt, required_check, on_start=None
+):
     problem = None
     for attempt in range(1, MAX_LLM_ATTEMPTS + 1):
         try:
-            response = call_llm(llm, response_schema, system_prompt, user_prompt)
+            response = call_llm(
+                llm, response_schema, system_prompt, user_prompt, on_start
+            )
         except LLMRefusalError:
             raise
         except Exception as e:

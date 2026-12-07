@@ -31,6 +31,8 @@ class EvaluationAssignmentResponse(BaseModel):
     description: str | None = None
     start_date: datetime
     end_date: datetime
+    min_words: int | None = None
+    max_words: int | None = None
     max_points: float | None = None
 
 

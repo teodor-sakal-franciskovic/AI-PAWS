@@ -135,6 +135,8 @@ class CurrentEvaluativeAssignmentResponse(BaseModel):
     course: CurrentCourseResponse
     start_date: UtcDatetime
     end_date: UtcDatetime
+    min_words: int | None
+    max_words: int | None
     max_points: float | None
     submission_mode_name: str
     status: str

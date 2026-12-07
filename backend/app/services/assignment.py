@@ -121,6 +121,8 @@ def _build_assignment_responses(
                 description=assignment.description,
                 start_date=assignment.start_date,
                 end_date=assignment.end_date,
+                min_words=assignment.min_words,
+                max_words=assignment.max_words,
                 course=courses[assignment.course_id],
                 status=_student_status(assignment, submission, submission_mode),
                 submission=_build_submission_response(db, submission),
@@ -221,6 +223,8 @@ def get_assignment_rules(
             "description": assignment.description,
             "start_date": assignment.start_date,
             "end_date": assignment.end_date,
+            "min_words": assignment.min_words,
+            "max_words": assignment.max_words,
         },
         "rule_groups": list(rule_groups.values()),
     }
@@ -254,6 +258,8 @@ def get_submission_overview(db: Session, course_id: int, instructor_id: int) -> 
                 "end_date": assignment.end_date,
                 "submission_mode_id": assignment.submission_mode_id,
                 "percentage_of_points_in_course": assignment.percentage_of_points_in_course,
+                "min_words": assignment.min_words,
+                "max_words": assignment.max_words,
                 "submitted_count": submitted_counts.get(assignment.id, 0),
                 "rule_groups": rule_groups_by_assignment.get(assignment.id, []),
             }

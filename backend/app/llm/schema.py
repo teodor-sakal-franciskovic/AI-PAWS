@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -29,6 +29,23 @@ class LLMRuleEvaluation(BaseModel):
 
 class LLMEvaluationResponse(BaseModel):
     evaluation: List[LLMRuleEvaluation]
+
+
+class LLMInteractiveEvidence(BaseModel):
+    quote: str
+    preceding_text: str
+
+
+class LLMInteractiveRuleResult(BaseModel):
+    rule_id: int
+    not_assessable: Optional[Literal["FRAGMENT", "NO_PREVIOUS_TEXT"]]
+    evidence: List[LLMInteractiveEvidence]
+    grade: Optional[int] = Field(ge=0, le=2)
+    explanation: str
+
+
+class LLMInteractiveResponse(BaseModel):
+    results: List[LLMInteractiveRuleResult]
 
 
 class LLMCompiledRule(BaseModel):

@@ -28,6 +28,7 @@ from app.models.feedback import Feedback  # noqa
 from app.models.fulfillment import Fulfillment  # noqa
 from app.models.group import Group  # noqa
 from app.models.historical_profile import HistoricalProfile  # noqa
+from app.models.interactive import ContextVersion, InteractiveCheck, InteractiveDraft  # noqa
 from app.models.language import Language  # noqa
 from app.models.prompt_template import PromptTemplate  # noqa
 from app.models.role import Role  # noqa

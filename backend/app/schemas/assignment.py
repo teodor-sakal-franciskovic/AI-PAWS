@@ -2,13 +2,22 @@ import enum
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .rule_group import RuleGroupLink, RuleGroupResponse
 
 
 class AssignmentInput(BaseModel):
     description: str | None = None
+    min_words: int = Field(ge=1, le=200_000)
+    max_words: int = Field(ge=1, le=200_000)
+    builds_on_previous: bool = False
+
+    @model_validator(mode="after")
+    def _ordered_word_limits(self):
+        if self.min_words > self.max_words:
+            raise ValueError("min_words can't be greater than max_words")
+        return self
 
     @field_validator("description")
     @classmethod
@@ -55,6 +64,9 @@ class AssignmentDetailResponse(BaseModel):
     submission_mode_id: int
     submission_mode_name: str
     percentage_of_points_in_course: float | None = None
+    min_words: int | None = None
+    max_words: int | None = None
+    builds_on_previous: bool = False
     rule_groups: list[RuleGroupResponse] = []
 
     class Config:
@@ -76,6 +88,8 @@ class OverviewAssignmentResponse(BaseModel):
     end_date: datetime
     submission_mode_id: int
     percentage_of_points_in_course: float | None = None
+    min_words: int | None = None
+    max_words: int | None = None
     submitted_count: int
     rule_groups: list[OverviewRuleGroupResponse] = []
 
@@ -96,6 +110,8 @@ class AssignmentRulesAssignmentResponse(BaseModel):
     description: str | None = None
     start_date: datetime
     end_date: datetime
+    min_words: int | None = None
+    max_words: int | None = None
 
 
 class AssignmentRulesResponse(BaseModel):
@@ -127,6 +143,8 @@ class SubmittedSubmissionForAssignmentResponse(BaseModel):
     description: str | None = None
     start_date: datetime
     end_date: datetime
+    min_words: int | None = None
+    max_words: int | None = None
     course: StudentCourseResponse
     submission_mode: str
     status: StudentAssignmentStatus

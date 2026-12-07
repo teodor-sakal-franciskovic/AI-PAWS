@@ -19,6 +19,7 @@ from .routers import (
     feedback,
     group,
     instructor,
+    interactive,
     language,
     role,
     rule_group,
@@ -82,6 +83,10 @@ Endpoints associated with instructors, such as their retrieval.
 ## Students
 
 Endpoints associated with student registration, search and the student's own pages.
+
+## Interactive
+
+Endpoints of the interactive mode: the writing page, its drafts, AI checks and their history.
 
 ## Faculties
 
@@ -215,3 +220,4 @@ app.include_router(instructor.router)
 app.include_router(student.router)
 app.include_router(submission.router)
 app.include_router(faculty.router)
+app.include_router(interactive.router)

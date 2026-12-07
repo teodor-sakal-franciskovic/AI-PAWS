@@ -46,6 +46,8 @@ AI-Powered Academic Writing Support
   "name": "string",
   "start_date": "2025-06-18T00:00:00.000Z",
   "end_date": "2025-07-18T23:59:59.000Z",
+  "min_words": 1500,
+  "max_words": 2500,
   "submission_mode_id": 0,
   "chapter_id": 0,
   "group_ids": [1, 2]
@@ -67,6 +69,8 @@ multipart/form-data with a single "file" field containing the PDF
   "name": "Problem Interactive 2025",
   "start_date": "2025-07-01T00:00:00Z",
   "end_date": "2025-07-15T23:59:00Z",
+  "min_words": 1500,
+  "max_words": 2500,
   "submission_mode_id": 2,
   "submission_mode_name": "Interactive mode",
   "chapter_id": 1,
@@ -98,6 +102,8 @@ multipart/form-data with a single "file" field containing the PDF
   "description": "Write a 2000-word essay on the causes of the French Revolution.",
   "start_date": "2025-06-01T09:00:00Z",
   "end_date": "2025-06-15T23:59:00Z",
+  "min_words": 1500,
+  "max_words": 2500,
   "course": { "id": 10, "name": "Academic Writing", "achieved_points": 26.4, "max_points": 45 },
   "submission_mode": "Evaluative mode",
   "status": "GRADED",
@@ -148,6 +154,8 @@ multipart/form-data with a single "file" field containing the PDF
   "description": "Write a 2000-word essay on the causes of the French Revolution.",
   "start_date": "2025-06-01T09:00:00Z",
   "end_date": "2025-06-15T23:59:00Z",
+  "min_words": 1500,
+  "max_words": 2500,
   "course": { "id": 10, "name": "Academic Writing", "achieved_points": 26.4, "max_points": 45 },
   "submission_mode": "Evaluative mode",
   "status": "GRADED",
@@ -201,7 +209,9 @@ multipart/form-data with a single "file" field containing the PDF
       "name": "Results",
       "description": "Summarize the results and outline future work.",
       "start_date": "2026-03-01T00:00:00",
-      "end_date": "2026-12-01T00:00:00"
+      "end_date": "2026-12-01T00:00:00",
+      "min_words": 1500,
+      "max_words": 2500
     },
     "rule_groups": [
       {
@@ -249,14 +259,17 @@ multipart/form-data with a single "file" field containing the PDF
 - How the AI grades: one LLM call per rule group, with the results merged by rule ID. The first group runs on its own and the rest then run in parallel, because the shared paper text can only be read from the prompt cache once the first call has finished. A group whose answer is invalid is retried on its own, up to 3 attempts in total. If a group still has no valid answer, the submission becomes `FAILED`.
 - Each call grades only its own group, but also sees the names and descriptions of all the assignment's rules that are sent to the AI, so a grade or suggestion doesn't contradict another group's rule.
 - If the assignment has a `description`, it's sent to the AI in every call as extra context about the task. It isn't a rule: the AI is told the rules alone decide the grades. The description is read when the submission is graded, so a later edit applies to new submissions only.
+- **Reading the PDF** (also for the interactive mode's uploads): PyMuPDF Layout recognises what each region of a page is (heading, table, caption, picture, header, footer). The order of the text is decided from the geometry of the page, so it's always the same: column by column (left, then right), and whatever spans both columns splits the page into parts which are read one after another. One- and two-column papers are supported. Tables are given to the AI as markdown tables. Scanned PDFs aren't read (no OCR).
+- **Word limits:** before anything is stored or sent to the AI, the words of the PDF are counted and compared with the assignment's `min_words` / `max_words`, with a 10% tolerance both ways. A word is anything between whitespace that contains a letter or a digit; a word split at the end of a line is one word. Not counted: the reference list and everything after it (a heading such as "Literatura", "Spisak korišćene literature", "Izvori" or "References", numbered or not, which is either in the second half of the document or followed by `[1]`), tables, captions of figures and tables, text inside pictures, running page headers and footers, and lists of figures and tables ("Spisak slika", "Popis tabela"). Everything else is counted, including the title page and the table of contents. Tables and captions are recognised by a model, so a rare one can be missed (a caption starting with "Slika 1" or "Tabela 1" is also recognised by its text). The limits are for the whole uploaded document, so if students upload all chapters so far, set them cumulatively. A rejected upload isn't stored.
 - Hyphens, spacing and line breaks that PDF extraction could have caused aren't graded.
-- Explanations are written in the course's `feedback_language`, addressed to the student in a formal tone with no gendered forms. A rule graded 2 gets one sentence on what satisfies it. A rule graded 1 or 0 gets at most three sentences: why the grade was reduced, what is missing, and a concrete example of the fix on an unrelated topic, so the student's own text is never rewritten.
+- Explanations are written in the course's `feedback_language`, addressed to the student in a formal tone with no gendered forms. A rule graded 2 always gets exactly `Pravilo je važeće`. A rule graded 1 or 0 gets at most three sentences: why the grade was reduced, what is missing, and a concrete example of the fix on an unrelated topic, so the student's own text is never rewritten.
 - The student's history (knowledge profile) plays no part in evaluative grading.
 - Errors use the V2 error format (see **Endpoints V2** below):
   - `404 Not Found`, code `ASSIGNMENT_NOT_FOUND`, if the assignment doesn't exist, isn't evaluative, or its course was deleted.
   - `403 Forbidden`, code `ASSIGNMENT_ACCESS_DENIED`, if the student isn't enrolled in the assignment's course.
   - `409 Conflict`, code `ASSIGNMENT_HAS_NO_RULES`, if the assignment has no rule groups/rules to grade against. Deleted rule groups don't count and are never graded.
   - `400 Bad Request`, code `VALIDATION_ERROR`, if the file isn't a PDF or can't be read.
+  - `400 Bad Request`, code `WORD_COUNT_OUT_OF_RANGE`, if the paper is too short or too long, with `data: { "word_count": 2900, "min_words": 1500, "max_words": 2500, "tolerance_percent": 10 }`.
   - `401 Unauthorized`, code `UNAUTHORIZED`, if the token is missing or invalid.
   - `403 Forbidden`, code `FORBIDDEN`, if the logged-in user isn't a student.
 
@@ -662,6 +675,9 @@ data part is None, only the message gets returned.
       "end_date": "2026-03-22T23:59:59.000Z",
       "submission_mode_id": 3,
       "percentage_of_points_in_course": 20,
+      "min_words": 500,
+      "max_words": 900,
+      "builds_on_previous": false,
       "rule_groups": [
         { "id": 3, "percentage_of_points_in_assignment": 60 }
       ]
@@ -670,9 +686,12 @@ data part is None, only the message gets returned.
 }
 ```
 - An assignment's `description` is optional text shown to students and instructors. Whitespace is trimmed, and an empty or missing value is stored as `null`.
+- `min_words` and `max_words` are **required** for every assignment (whole numbers, 1 to 200,000, `min_words` ≤ `max_words`). For an evaluative assignment they apply to the whole uploaded document; for an interactive one to the text written in the editor, where only the maximum is enforced.
+- `builds_on_previous` (default `false`): interactive mode gives the AI the student's earlier chapters as context (see `## Interactive mode`).
 #### `PUT /{course_id}`
 - Same shape as `POST /`, except assignments may carry an `id` (update) or omit it (create); any existing assignment not present in the payload is deleted.
 - An assignment's `description` is replaced like every other field: leave it out (or send `null`) and the stored one is cleared.
+- An assignment a student has already written in (interactive mode) can't be removed: `409 ASSIGNMENT_HAS_STUDENT_WORK` with `data: { "assignments": [ { "id": 12, "name": "Introduction" } ] }`.
 #### `POST /{course_id}/submissions/{submission_id}/evaluation/final` and `PUT /{course_id}/submissions/{submission_id}/evaluation/final`
 ```json
 {
@@ -707,6 +726,7 @@ data part is None, only the message gets returned.
 - `204 No Content` on success.
 - `404 Not Found`, code `COURSE_NOT_FOUND`.
 - `409 Conflict`, code `COURSE_NAME_ALREADY_EXISTS`.
+- `409 Conflict`, code `ASSIGNMENT_HAS_STUDENT_WORK` (see the body example above).
 - `400 Bad Request`, code `VALIDATION_ERROR` (same cases as `POST /`).
 
 #### `DELETE /{course_id}`
@@ -758,6 +778,9 @@ data part is None, only the message gets returned.
         "submission_mode_id": 3,
         "submission_mode_name": "Evaluative mode",
         "percentage_of_points_in_course": 20,
+        "min_words": 500,
+        "max_words": 900,
+        "builds_on_previous": false,
         "rule_groups": [
           {
             "id": 3,
@@ -837,6 +860,8 @@ data part is None, only the message gets returned.
       "end_date": "2026-08-07T00:00:00",
       "submission_mode_id": 1,
       "percentage_of_points_in_course": 80,
+      "min_words": 500,
+      "max_words": 900,
       "submitted_count": 12,
       "rule_groups": [
         {
@@ -850,6 +875,7 @@ data part is None, only the message gets returned.
   ]
 }
 ```
+- `min_words` / `max_words`: the assignment's word limits (see `## /courses`).
 - Every assignment of the course is listed (evaluative and interactive), ordered by start date. An assignment nobody submitted has `submitted_count: 0`.
 - `submitted_count` is the number of students with at least one `COMPLETED` submission for the assignment. A student who submitted several times counts once; uploads still processing (`PENDING`) or `FAILED` don't count.
 - `rule_groups` are the rule groups linked to the assignment, sorted by name (same order as on the evaluation page). `rules_count` is the number of rules in the rule group.
@@ -963,6 +989,7 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
   ]
 }
 ```
+- Each `assignment` (also on the evaluation page, `GET .../evaluation`) has `min_words` and `max_words`, the assignment's word limits.
 - Only students assigned to the logged-in instructor on this course are returned (see `PUT /{course_id}/students/mine`), ordered by surname and name.
 - Only `COMPLETED` submissions are returned (the only ones an instructor can grade), for assignments of this course whose submission mode is evaluative. Submissions are ordered by assignment start date.
 - If a student has more than one completed submission for the same assignment, only the latest one is returned and counted in `summary`. Older ones (and newer `PENDING`/`FAILED` uploads) are left out.
@@ -1695,7 +1722,7 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
 - `data` is `{ "server_time", "fulfillment_scale", "assignments" }`. `fulfillment_scale` is the same as on the instructor's evaluation page.
 - **Current** means all evaluative assignments in running courses (course `start_date` ≤ now ≤ `end_date`): upcoming, open and past deadline. One flat `assignments` array, ordered by deadline.
 - The backend doesn't group assignments or compute a deadline category. The frontend derives it from the assignment's `start_date`, `end_date` and `server_time`.
-- Each assignment: `id`, `name`, `description` (the assignment's description, or `null`), `course`, `start_date`, `end_date`, `max_points`, `submission_mode_name`, `status`, `submission`. `status` follows the table under `GET /assignments/active`, based on the latest upload, so an upcoming assignment with no upload is `NOT_SUBMITTED`.
+- Each assignment: `id`, `name`, `description` (the assignment's description, or `null`), `course`, `start_date`, `end_date`, `max_points`, `min_words`, `max_words`, `submission_mode_name`, `status`, `submission`. `status` follows the table under `GET /assignments/active`, based on the latest upload, so an upcoming assignment with no upload is `NOT_SUBMITTED`.
 - `course` has the course's `id`, `name`, `start_date`, `end_date` (dates in the same UTC format as the assignment's) and `instructor_name`, the full name of the instructor the logged-in student is assigned to on that course, or `null`:
 ```json
 "course": {
@@ -1711,6 +1738,184 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
 - Rule group: `id`, `name`, `percentage_of_points_in_assignment`, `max_points`, `rules`; graded ones add `achieved_points`. Rule: `id`, `name`, `user_description`, `generated_description` (the more precise version of it, `null` until generated), `max_points` (the group's points split equally); graded ones add `achieved_points`, `fulfillment_value`, `feedback_text`.
 - Points are rounded to 2 decimals, so rules may differ from their group's total by 0.01. All `max_points` are `null` if the course or assignment has no points set.
 - `401` `UNAUTHORIZED` (missing/invalid token), `403` `FORBIDDEN` (not a student), `500` `INTERNAL_SERVER_ERROR`, `503` `SERVICE_UNAVAILABLE`.
+
+## Interactive mode
+
+Endpoints of the interactive mode, for students only. The student writes in an editor, presses a button, and the AI checks the text against the assignment's rules. Errors use the V2 error format (see **Endpoints V2** above).
+
+### Brief Summary
+| Method | Path | Description | FE Usage |
+|--------|------|-------------|----------|
+| GET    | `/students/me/assignments/current/interactive` | All interactive assignments of the student's running courses | "Current assignments", "Interactive assignments" tab |
+| GET    | `/assignments/{assignment_id}/interactive` | Everything the writing page needs | Opening the writing page, and after a check finishes |
+| PUT    | `/assignments/{assignment_id}/draft` | Saves what the student has typed | Autosave while typing |
+| POST   | `/assignments/{assignment_id}/interactive-checks` | Starts an AI check of the text | The "check" button |
+| GET    | `/assignments/{assignment_id}/interactive-checks` | The history of checks | History list |
+| GET    | `/assignments/{assignment_id}/interactive-checks/{check_id}` | One check: what the student wrote and the remarks | Polling a running check, and opening a history item |
+| GET    | `/assignments/{assignment_id}/previous-paper` | The latest PDF of the earlier parts of the paper | Side panel "show my paper" while writing |
+| POST   | `/assignments/{assignment_id}/context-versions` | Uploads the current version of the earlier parts of the paper (PDF) | "Upload current version" |
+| GET    | `/assignments/{assignment_id}/context-versions` | The uploaded versions | Version history |
+| GET    | `/assignments/{assignment_id}/context-versions/{version_id}/file` | Download of an uploaded version | Download link in the version history |
+
+### Rules for all of them
+- Only students (`403 FORBIDDEN` otherwise). Every `/assignments/{assignment_id}/...` endpoint returns `404 ASSIGNMENT_NOT_FOUND` if the assignment doesn't exist, isn't interactive, or its course was deleted, and `403 ASSIGNMENT_ACCESS_DENIED` if the student isn't enrolled in the course.
+- Saving a draft, starting a check and uploading a version work only while the assignment is open (`start_date` to `end_date`), otherwise `409 ASSIGNMENT_NOT_OPEN`. Reading, including the history, works afterwards too.
+- **Word count:** a word is anything between whitespace that contains a letter or a digit. The FE should count the same way: `text.split(/\s+/).filter(t => /[\p{L}\p{N}]/u.test(t)).length`.
+- **Word limits:** interactive mode has no minimum. Above the assignment's `max_words` the student can still type and the draft is still saved, but a check is rejected (the FE should disable the button).
+
+### Rules and their states
+The rules in the workspace and in a check have this shape:
+```json
+{
+  "id": 3,
+  "name": "Terminology",
+  "user_description": "Use one term for one concept.",
+  "generated_description": "Each concept is named by the same term throughout the chapter.",
+  "state": "PARTIALLY_FULFILLED",
+  "explanation": "...",
+  "anchors": [
+    { "start": 120, "end": 143, "quote": "sistem za preporučivanje", "prefix": "U ovom radu opisan je ", "suffix": " koji koristi podatke" }
+  ]
+}
+```
+- `state`: `FULFILLED`, `PARTIALLY_FULFILLED`, `NOT_FULFILLED` or `NOT_CHECKED`. No numbers; the FE shows them visually.
+- Only rules the AI checks are listed (`include_in_prompt: true`).
+- `explanation`:
+  - `FULFILLED`: always exactly `Pravilo je važeće`.
+  - `PARTIALLY_FULFILLED` / `NOT_FULFILLED`: written in the course's `feedback_language`, in a formal tone. It says what is wrong and guides the student's thinking, without giving the solution or examples.
+  - `NOT_CHECKED`: `null` if the rule was never checked. If the AI couldn't assess it, a fixed sentence: the text isn't long enough yet (a rule about the whole chapter, while the text is shorter than `min_words`), or there is no text of the earlier chapters.
+- `anchors` are the passages to highlight (empty if the remark isn't about a specific passage, or the passage couldn't be found). `start`/`end` are positions in the `text` that was checked, in UTF-16 units (JavaScript string positions). If the student's text has changed since, find the passage by `quote`, using `prefix` and `suffix` to tell identical passages apart.
+
+### `GET /students/me/assignments/current/interactive`
+```json
+{
+  "server_time": "2026-10-05T10:00:00Z",
+  "assignments": [
+    {
+      "id": 12,
+      "name": "Introduction",
+      "description": "Describe the problem.",
+      "course": { "id": 2, "name": "Academic Writing", "start_date": "2026-10-01T08:00:00Z", "end_date": "2027-01-20T23:00:00Z", "instructor_name": "Petar Petrovic" },
+      "start_date": "2026-10-01T08:00:00Z",
+      "end_date": "2026-10-20T22:00:00Z",
+      "min_words": 500,
+      "max_words": 900,
+      "builds_on_previous": false,
+      "submission_mode_name": "Interactive mode",
+      "last_edited_at": "2026-10-04T18:20:11Z",
+      "rule_groups": [
+        { "id": 5, "name": "Chapter rules", "rules": [ { "id": 3, "name": "Terminology", "user_description": "...", "generated_description": "..." } ] }
+      ]
+    }
+  ]
+}
+```
+- All interactive assignments of running courses (upcoming, open and past), without status, points or uploads. `last_edited_at` is when the draft was last saved, or `null`.
+
+### `GET /assignments/{assignment_id}/interactive`
+```json
+{
+  "server_time": "2026-10-05T10:00:00Z",
+  "assignment": { "id": 12, "name": "Introduction", "description": "...", "course": { "id": 2, "name": "Academic Writing" }, "start_date": "...", "end_date": "...", "min_words": 500, "max_words": 900, "builds_on_previous": false },
+  "draft": {
+    "content": "<the editor's own format>",
+    "text": "Plain text of what was typed.",
+    "updated_at": "2026-10-04T18:20:11Z",
+    "word_count": 5,
+    "check_id": 41,
+    "highlights": [ { "rule_id": 3, "segments": [[120, 130], [136, 143]] } ],
+    "hidden_rule_ids": [7]
+  },
+  "last_check": { "id": 41, "check_number": 3, "created_at": "2026-10-04T18:00:00Z", "text_changed_since": true },
+  "pending_check_id": null,
+  "context": { "source": "EVALUATIVE_SUBMISSION", "uploaded_at": "2026-09-20T12:00:00Z", "update_reminder": true },
+  "previous_paper": { "source": "EVALUATIVE_SUBMISSION", "uploaded_at": "2026-09-20T12:00:00Z", "file_name": "uvod.pdf" },
+  "rule_groups": [ { "id": 5, "name": "Chapter rules", "rules": [ "see Rules and their states" ] } ]
+}
+```
+- `draft` and `last_check` are `null` if there is nothing yet. `content` and `text` are what the FE last sent.
+- `rule_groups` are the assignment's rules as they are now, with the results of the last **completed** check. Rules it didn't cover are `NOT_CHECKED`.
+- `pending_check_id` is set while a check is running (e.g. after a page refresh); poll that check.
+- `context` is `null` unless the assignment `builds_on_previous`. `source` is the earlier text the AI will use: `EVALUATIVE_SUBMISSION`, `UPLOADED_VERSION`, or `null` if there is none. `update_reminder: true` means the instructor has graded the earlier submission and no version was uploaded since; the FE can remind the student to upload one. Nothing is blocked.
+
+### `PUT /assignments/{assignment_id}/draft`
+```json
+{
+  "content": "<the editor's own format>",
+  "text": "Plain text; paragraphs separated by new lines.",
+  "check_id": 41,
+  "highlights": [ { "rule_id": 3, "segments": [[120, 130], [136, 143]] } ],
+  "hidden_rule_ids": [7]
+}
+```
+- `200 OK`, `data`: `{ "updated_at": "..." }`. Meant to be called a few seconds after the student stops typing, and when leaving the page.
+- The whole draft is replaced, so send all five every time (`check_id`, `highlights` and `hidden_rule_ids` default to `null` / empty).
+- `highlights`: what is still highlighted, as `[from, to]` pairs in UTF-16 units of `text`, after the student's edits. `hidden_rule_ids`: remarks the student hid ("Hide" / "Show"); hiding doesn't change a rule's state.
+- Both belong to the check `check_id`. If `draft.check_id` differs from `last_check.id`, there is a newer check: ignore the stored highlights and hidden rules, and use the check's `anchors`.
+- `400 VALIDATION_ERROR` for an unknown `check_id`, a segment without `0 <= from < to`, or a text over 400,000 characters.
+
+### `POST /assignments/{assignment_id}/interactive-checks`
+```json
+{
+  "content": "<the editor's own format>",
+  "text": "Plain text; paragraphs separated by new lines."
+}
+```
+```json
+{ "id": 42, "status": "PENDING" }
+```
+- `202 Accepted`: the check runs in the background. Poll `GET .../interactive-checks/{id}` (every few seconds) until `status` is `COMPLETED` or `FAILED`. The text is saved as the draft too.
+- `200 OK` with the **previous** check's `id` if the text, the rules and the earlier-chapters context are all unchanged since the last completed check. The AI isn't called.
+- The number of checks isn't limited, but only one can run at a time: `409 CHECK_IN_PROGRESS` with `data.check_id` (`data` may be `null`).
+- `400 TEXT_EMPTY`; `400 WORD_LIMIT_EXCEEDED` with `data: { "word_count", "max_words" }`; `409 ASSIGNMENT_HAS_NO_RULES`; `409 ASSIGNMENT_NOT_OPEN`.
+- A check that is still `PENDING` after 15 minutes (e.g. the server restarted) becomes `FAILED`.
+- The AI gets one call per rule group, in parallel. It checks the text against every rule it can; for a text shorter than `min_words` (a part of the chapter), rules about the whole chapter stay `NOT_CHECKED`.
+
+### `GET /assignments/{assignment_id}/interactive-checks`
+```json
+[
+  { "id": 42, "check_number": 4, "status": "COMPLETED", "created_at": "2026-10-05T10:00:00Z", "word_count": 620,
+    "summary": { "fulfilled": 6, "partially_fulfilled": 2, "not_fulfilled": 1, "not_checked": 0 } }
+]
+```
+- Newest first. `summary` is `null` for a check that is `PENDING` or `FAILED`.
+
+### `GET /assignments/{assignment_id}/interactive-checks/{check_id}`
+```json
+{
+  "id": 42,
+  "check_number": 4,
+  "status": "COMPLETED",
+  "created_at": "2026-10-05T10:00:00Z",
+  "content": "<the editor's own format>",
+  "text": "What the student had written.",
+  "word_count": 620,
+  "context": { "source": "UPLOADED_VERSION", "uploaded_at": "2026-10-02T09:00:00Z" },
+  "rule_groups": [ { "id": 5, "name": "Chapter rules", "rules": [ "see Rules and their states" ] } ]
+}
+```
+- A snapshot: the text and the rules as they were at that check; it never changes afterwards. Until `COMPLETED`, every rule is `NOT_CHECKED`.
+- `404 CHECK_NOT_FOUND` if it doesn't exist or isn't the student's check of this assignment.
+
+### `GET /assignments/{assignment_id}/previous-paper`
+- The PDF itself (`Content-Type: application/pdf`, `Content-Disposition: inline`), not wrapped. It needs the login token, so the FE fetches it as a blob and shows that (e.g. `URL.createObjectURL` in an `iframe`).
+- It is the **newer** of the student's latest evaluative upload for an assignment of the course that started before this one, and the latest version the student uploaded here. It works whether or not the assignment `builds_on_previous`, and also after the assignment closes.
+- Whether there is one is told by `previous_paper` in the workspace (`null` if not; hide the option then).
+- `404 PREVIOUS_PAPER_NOT_FOUND`.
+
+### Earlier chapters (`builds_on_previous`)
+- For an assignment with `builds_on_previous: true`, the AI also gets the earlier part of the paper as context: the **newer** of (a) the student's latest evaluative upload for an assignment of the course that started before this one, and (b) the latest version the student uploaded here. The AI never grades, quotes or criticizes it.
+
+#### `POST /assignments/{assignment_id}/context-versions`
+- `multipart/form-data` with a PDF in `file`. `201 Created`, `data`: `{ "id", "uploaded_at", "file_name", "word_count" }`. The version isn't evaluated.
+- The word limits are the cumulative ones of the last evaluative assignment before this one (with the same 10% tolerance as an evaluative upload); if there is none, at most the sum of the earlier assignments' `max_words`.
+- `400 WORD_COUNT_OUT_OF_RANGE` (same `data` as for an evaluative upload); `400 VALIDATION_ERROR` (not a readable PDF); `409 CONTEXT_NOT_USED` (the assignment doesn't build on the previous ones); `409 NO_PREVIOUS_ASSIGNMENT`; `409 ASSIGNMENT_NOT_OPEN`.
+
+#### `GET /assignments/{assignment_id}/context-versions`
+- A list of the objects above, newest first. They belong to the course, so every assignment of the course shows the same list.
+
+#### `GET /assignments/{assignment_id}/context-versions/{version_id}/file`
+- The PDF itself, with `Content-Disposition: attachment`, not wrapped. `404 CONTEXT_VERSION_NOT_FOUND`.
 
 ## /submissions
 ### Brief Summary
