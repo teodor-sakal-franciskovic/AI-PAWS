@@ -19,14 +19,14 @@ class Settings(BaseSettings):
     use_aws_secrets: bool = os.getenv("USE_AWS_SECRETS", "false").lower() == "true"
     
     # Database configuration
-    database_user: str = None
-    database_password: str = None
-    database_host: str = None
-    database_port: str = None
-    database_name: str = None
+    database_user: Optional[str] = None
+    database_password: Optional[str] = None
+    database_host: Optional[str] = None
+    database_port: Optional[str] = None
+    database_name: Optional[str] = None
 
     # JWT configuration
-    secret_key: str = None
+    secret_key: Optional[str] = None
     algorithm: str = 'HS256'
     access_token_expire_minutes: int = 120
 
@@ -41,8 +41,8 @@ class Settings(BaseSettings):
     google_drive_folder_id: Optional[str] = None
 
     # Anthropic configuration
-    anthropic_api_key: str = None
-    llm_name: str = None
+    anthropic_api_key: Optional[str] = None
+    llm_name: Optional[str] = None
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
