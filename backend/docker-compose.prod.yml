@@ -16,7 +16,7 @@ services:
       - .env.prod
     environment:
       - PYTHONPATH=/backend
-    command: ["sh", "-c", "cd /backend/app && alembic upgrade head && cd /backend && uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"]
+    command: ["sh", "-c", "cd /backend/app && alembic upgrade head && cd /backend && uvicorn app.main:app --host 0.0.0.0 --port 8000 --root-path /api --proxy-headers --forwarded-allow-ips='*'"]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
       interval: 10s
