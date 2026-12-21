@@ -1,18 +1,43 @@
-from fastapi import FastAPI
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from .exceptions import ApiError
 
 # needed for Alembic migrations to work
 from .models.base import AcademicWritingSchema  # noqa: F401
 from .routers import (
+    assignment,
     auth,
     chapter,
-    group,
-    role,
-    user,
+    course,
+    faculty,
     feedback,
-    assignment,
+    group,
+    instructor,
+    interactive,
+    language,
+    role,
+    rule_group,
+    student,
+    submission,
     submission_mode,
+    user,
 )
+from .services.interrupted_work import fail_interrupted_background_work
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    fail_interrupted_background_work()
+    yield
+
 
 description = """
 
@@ -48,6 +73,34 @@ Endpoints associated with the assignments, such as their creation.
 ## Submission modes
 
 Endpoints associated with the submission modes, such as their retrieval.
+
+## Course
+
+Endpoints associated with course creation.
+
+## Rule groups
+
+Endpoints associated with rule groups, such as their retrieval.
+
+## Languages
+
+Endpoints associated with languages, such as their retrieval.
+
+## Instructors
+
+Endpoints associated with instructors, such as their retrieval.
+
+## Students
+
+Endpoints associated with student registration, search and the student's own pages.
+
+## Interactive
+
+Endpoints of the interactive mode: the writing page, its drafts, AI checks and their history.
+
+## Faculties
+
+Endpoints associated with the predefined faculties, such as their retrieval.
 """
 
 app = FastAPI(
@@ -65,8 +118,10 @@ app = FastAPI(
     },
     docs_url="/documentation",
     redoc_url=None,
+    lifespan=lifespan,
 )
 
+"""
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -74,6 +129,73 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+"""
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=".*",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.exception_handler(ApiError)
+async def api_error_handler(request: Request, exc: ApiError):
+    content = {"code": exc.code, "message": exc.message}
+    if exc.data is not None:
+        content["data"] = exc.data
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=content,
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request: Request, exc: RequestValidationError):
+    return JSONResponse(
+        status_code=400,
+        content={"code": "VALIDATION_ERROR", "message": "Invalid request data."},
+    )
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error_handler(request: Request, exc: StarletteHTTPException):
+    if exc.status_code == 401:
+        return JSONResponse(
+            status_code=401,
+            content={"code": "UNAUTHORIZED", "message": str(exc.detail)},
+            headers=exc.headers,
+        )
+    if exc.status_code >= 500:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"code": "INTERNAL_SERVER_ERROR", "message": str(exc.detail)},
+            headers=exc.headers,
+        )
+    return await http_exception_handler(request, exc)
+
+
+@app.exception_handler(OperationalError)
+async def database_unavailable_handler(request: Request, exc: OperationalError):
+    return JSONResponse(
+        status_code=503,
+        content={
+            "code": "SERVICE_UNAVAILABLE",
+            "message": "The service is temporarily unavailable. Please try again later.",
+        },
+    )
+
+
+@app.exception_handler(Exception)
+async def unexpected_error_handler(request: Request, exc: Exception):
+    return JSONResponse(
+        status_code=500,
+        content={
+            "code": "INTERNAL_SERVER_ERROR",
+            "message": "An unexpected error occurred.",
+        },
+    )
 
 
 @app.get("/")
@@ -102,3 +224,11 @@ app.include_router(group.router)
 app.include_router(feedback.router)
 app.include_router(assignment.router)
 app.include_router(submission_mode.router)
+app.include_router(course.router)
+app.include_router(rule_group.router)
+app.include_router(language.router)
+app.include_router(instructor.router)
+app.include_router(student.router)
+app.include_router(submission.router)
+app.include_router(faculty.router)
+app.include_router(interactive.router)

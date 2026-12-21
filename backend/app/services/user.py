@@ -1,47 +1,66 @@
 import secrets
 from io import StringIO
-from typing import List
 
 import pandas as pd
 from fastapi import HTTPException, UploadFile
 from passlib.context import CryptContext
 from sqlalchemy.orm import Session
 
+from ..models.group_student import GroupStudent
 from ..models.role import Role
-from ..models.user import User
 from ..models.submission import Submission
-
+from ..models.user import User
+from ..repository.faculty import retrieve_by_ids as retrieve_faculties_by_ids
+from ..repository.group import retrieve_course_id_for_group
 from ..repository.role import (
     retrieve_by_id as retrieve_role_by_id,
+)
+from ..repository.role import (
     retrieve_by_name as retrieve_role_by_name,
 )
-from ..repository.user import (
-    retrieve_by_email_from_user,
-    retrieve_evaluative_submissions,
-    retrieve_by_id as retrieve_user_by_id_db,
-)
-from ..repository.submission import update_grade
 from ..repository.submission_mode import (
     retrieve_by_name as retrieve_submission_mode_by_name,
 )
-from ..repository.feedback import update_final_feedback_text
-from ..repository.fulfillment import update_final_fulfillment_value
+from ..repository.user import (
+    retrieve_all_by_role_name,
+    retrieve_by_email_from_user,
+    retrieve_evaluative_submissions,
+)
+from ..repository.user import (
+    retrieve_by_id as retrieve_user_by_id_db,
+)
 from ..schemas.user import (
     UpdatedUserInfo,
     UpdatedUserPassword,
     UserCreate,
-)
-from ..schemas.submission import (
-    TAEvaluationGradesRequest,
-    TAEvaluationGrade,
 )
 from ..utils.auth import get_password_hash
 from ..utils.db import add, commit_and_refresh
 from ..utils.email import get_email_body, send_email
 from ..utils.logger import logger
 from ..utils.user import create_user_response, group_submission_data
+from .faculty import resolve_batch_faculties
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+BATCH_REQUIRED_COLUMNS = {"Ime", "Prezime", "Email", "Grupa", "Indeks", "Asistent"}
+GROUP_BATCH_REQUIRED_COLUMNS = {"Ime", "Prezime", "Email", "Indeks", "Asistent"}
+
+
+def _faculties_for_new_user(db: Session, faculty_ids: list[int], role_name: str):
+    unique_ids = set(faculty_ids)
+    faculties = retrieve_faculties_by_ids(db, list(unique_ids))
+    if len(faculties) != len(unique_ids):
+        raise HTTPException(status_code=400, detail="Unknown faculty ID.")
+    if role_name == "Instructor" and not faculties:
+        raise HTTPException(
+            status_code=400, detail="An instructor needs at least one faculty."
+        )
+    if role_name == "Student" and len(faculties) != 1:
+        raise HTTPException(
+            status_code=400, detail="A student needs exactly one faculty."
+        )
+    return faculties
 
 
 def create_user(user: UserCreate, db: Session):
@@ -56,21 +75,26 @@ def create_user(user: UserCreate, db: Session):
             status_code=400,
             detail=f"User with email address {user.email} already exists",
         )
+    faculties = _faculties_for_new_user(db, user.faculty_ids, role.name)
     try:
-        user = User(
+        db_user = User(
             email=user.email,
             password=get_password_hash(user.password),
             name=user.name,
             surname=user.surname,
             role_id=user.role_id,
-            group_id=None,
-            assigned_to_ta=None,
+            faculties=faculties,
         )
-        add(db, user)
-        commit_and_refresh(db, user)
+        add(db, db_user)
+        commit_and_refresh(db, db_user)
     except Exception as e:
-        logger.info(f"e {e}")
-    return create_user_response(user, role)
+        db.rollback()
+        logger.error(f"Failed to create user {user.email}: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail="Something went wrong while creating the user.",
+        )
+    return create_user_response(db_user, role)
 
 
 def retrieve_logged_in_user(user: User, role: Role):
@@ -101,46 +125,7 @@ def deactivate_user(user: User, db: Session):
     commit_and_refresh(db, user)
 
 
-def _parse_batch_csv(file: UploadFile) -> pd.DataFrame:
-    if file.content_type != "text/csv":
-        raise HTTPException(status_code=400, detail="File must be a CSV")
-    try:
-        logger.info("Reading students from the uploaded csv...")
-        df = pd.read_csv(StringIO(file.file.read().decode("utf-8")))
-        logger.info("Successfully read students from the uploaded csv")
-    except Exception:
-        raise HTTPException(status_code=400, detail="Failed to parse CSV")
-
-    required_columns = {"Ime", "Prezime", "Email", "Grupa", "Indeks", "Asistent"}
-    if not required_columns.issubset(df.columns):
-        raise HTTPException(
-            status_code=400,
-            detail=f"CSV must contain the following columns: {', '.join(required_columns)}",
-        )
-    return df
-
-
-def _create_batch_user_objects(df: pd.DataFrame, role: Role) -> List[tuple[User, dict]]:
-    users = []
-    logger.info("Creating student objects...")
-    for _, row in df.iterrows():
-        raw_password = secrets.token_urlsafe(12)
-        hashed_password = pwd_context.hash(raw_password)
-        user = User(
-            email=row["Email"],
-            password=hashed_password,
-            name=row["Ime"],
-            surname=row["Prezime"],
-            role_id=role.id,
-            group_id=int(row["Grupa"]),
-            index=row["Indeks"],
-            assigned_to_ta=row["Asistent"],
-        )
-        users.append((user, {"row": row, "raw_password": raw_password}))
-    return users
-
-
-def _send_batch_emails(users: List[tuple[User, dict]]):
+def _send_batch_emails(users: list[tuple[User, dict]]):
     for _, meta in users:
         email_body = get_email_body(meta["row"], meta["raw_password"])
         try:
@@ -153,28 +138,6 @@ def _send_batch_emails(users: List[tuple[User, dict]]):
             logger.info(f"Failed to send email to {meta['row']['Email']}: {e}")
 
 
-def batch_users(file: UploadFile, db: Session):
-    df = _parse_batch_csv(file)
-
-    student_role = retrieve_role_by_name(db, "Student")
-    if not student_role:
-        raise HTTPException(status_code=404, detail="Student role not found")
-
-    users = _create_batch_user_objects(df, student_role)
-
-    try:
-        db.bulk_save_objects([user for user, _ in users])
-        db.commit()
-    except Exception as e:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Something went wrong while writing the students to the database: {e}",
-        )
-
-    logger.info(f"{len(users)} users imported successfully")
-    _send_batch_emails(users)
-
-
 def retrieve_evaluative_submissions_for_ta_students(db: Session, ta: User):
     evaluative_submission_mode: Submission = retrieve_submission_mode_by_name(
         db, "Evaluative mode"
@@ -185,25 +148,12 @@ def retrieve_evaluative_submissions_for_ta_students(db: Session, ta: User):
     return group_submission_data(submissions)
 
 
-def _calculate_achieved_percentage(grades: List[TAEvaluationGrade]) -> float:
-    max_points = 2 * len(grades)
-    achieved_points = sum(grade.final_grade for grade in grades)
-    return achieved_points / max_points
-
-
-def grade_submission(
-    db: Session, submission_id: int, ta_evaluation_grades: TAEvaluationGradesRequest
-):
-    grades: List[TAEvaluationGrade] = ta_evaluation_grades.evaluation_grades
-    for grade in grades:
-        update_final_feedback_text(db, grade.feedback_id, grade.final_feedback)
-        update_final_fulfillment_value(db, grade.fulfillment_id, grade.final_grade)
-    achieved_points_percentage = _calculate_achieved_percentage(grades)
-    update_grade(db, submission_id, achieved_points_percentage)
-
-
 def retrieve_user_by_id(db: Session, id: int) -> User:
     return retrieve_user_by_id_db(db, id)
+
+
+def retrieve_instructors(db: Session) -> list[User]:
+    return retrieve_all_by_role_name(db, "Instructor")
 
 
 def read_pretest_results(file: UploadFile) -> pd.DataFrame:
@@ -216,3 +166,119 @@ def read_pretest_results(file: UploadFile) -> pd.DataFrame:
     except Exception:
         raise HTTPException(status_code=400, detail="Failed to parse CSV")
     return df
+
+
+def _parse_batch_csv(file: UploadFile, required_columns: set) -> pd.DataFrame:
+    if file.content_type != "text/csv":
+        raise HTTPException(status_code=400, detail="File must be a CSV")
+    try:
+        logger.info("Reading students from the uploaded csv...")
+        df = pd.read_csv(StringIO(file.file.read().decode("utf-8")))
+        logger.info("Successfully read students from the uploaded csv")
+    except Exception:
+        raise HTTPException(status_code=400, detail="Failed to parse CSV")
+
+    if not required_columns.issubset(df.columns):
+        raise HTTPException(
+            status_code=400,
+            detail=f"CSV must contain the following columns: {', '.join(required_columns)}",
+        )
+    return df
+
+
+def _create_batch_user_objects(
+    df: pd.DataFrame, role: Role, faculties: list
+) -> list[tuple[User, dict]]:
+    users = []
+    logger.info("Creating student objects...")
+    for (_, row), faculty in zip(df.iterrows(), faculties):
+        raw_password = secrets.token_urlsafe(12)
+        hashed_password = pwd_context.hash(raw_password)
+        user = User(
+            email=row["Email"],
+            password=hashed_password,
+            name=row["Ime"],
+            surname=row["Prezime"],
+            role_id=role.id,
+            index=row["Indeks"],
+            faculties=[faculty],
+        )
+        users.append((user, {"row": row, "raw_password": raw_password}))
+    return users
+
+
+def _persist_batch_users(db: Session, users: list[tuple[User, dict]]) -> None:
+    try:
+        db.add_all([user for user, _ in users])
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=f"Something went wrong while writing the students to the database: {e}",
+        )
+
+
+def batch_users(file: UploadFile, instructor_id: int, db: Session):
+    df = _parse_batch_csv(file, BATCH_REQUIRED_COLUMNS)
+
+    student_role = retrieve_role_by_name(db, "Student")
+    if not student_role:
+        raise HTTPException(status_code=404, detail="Student role not found")
+
+    course_id_by_group: dict[int, int] = {}
+    for group_id in {int(v) for v in df["Grupa"]}:
+        course_id = retrieve_course_id_for_group(db, group_id)
+        if course_id is None:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Group {group_id} is not linked to a course.",
+            )
+        course_id_by_group[group_id] = course_id
+
+    faculties = resolve_batch_faculties(db, df, instructor_id)
+    users = _create_batch_user_objects(df, student_role, faculties)
+    _persist_batch_users(db, users)
+
+    try:
+        for user, meta in users:
+            group_id = int(meta["row"]["Grupa"])
+            db.add(
+                GroupStudent(
+                    group_id=group_id,
+                    student_id=user.id,
+                    course_id=course_id_by_group[group_id],
+                )
+            )
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=f"Users were created but could not be enrolled into their groups: {e}",
+        )
+
+    logger.info(f"{len(users)} users imported successfully")
+    _send_batch_emails(users)
+
+
+def batch_users_for_group(
+    file: UploadFile, group_id: int, course_id: int, instructor_id: int, db: Session
+) -> int:
+    df = _parse_batch_csv(file, GROUP_BATCH_REQUIRED_COLUMNS)
+
+    student_role = retrieve_role_by_name(db, "Student")
+    if not student_role:
+        raise HTTPException(status_code=404, detail="Student role not found")
+
+    faculties = resolve_batch_faculties(db, df, instructor_id)
+    users = _create_batch_user_objects(df, student_role, faculties)
+    _persist_batch_users(db, users)
+
+    for user, _ in users:
+        db.add(GroupStudent(group_id=group_id, student_id=user.id, course_id=course_id))
+    db.commit()
+
+    logger.info(f"{len(users)} users imported into group {group_id}")
+    _send_batch_emails(users)
+    return len(users)

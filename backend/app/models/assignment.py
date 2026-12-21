@@ -1,4 +1,13 @@
-from sqlalchemy import TIMESTAMP, Column, Integer, String, ForeignKey
+from sqlalchemy import (
+    TIMESTAMP,
+    Boolean,
+    Column,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    text,
+)
 
 from .base import AcademicWritingSchema
 
@@ -10,7 +19,15 @@ class Assignment(AcademicWritingSchema):
     name = Column("name", String, nullable=False)
     start_date = Column("start_date", TIMESTAMP, nullable=False)
     end_date = Column("end_date", TIMESTAMP, nullable=False)
+    description = Column("description", String, nullable=True)
     submission_mode_id = Column(
         "submission_mode_id", Integer, ForeignKey("submission_mode.id")
     )
-    chapter_id = Column("chapter_id", Integer, ForeignKey("chapter.id"))
+    course_id = Column("course_id", Integer, ForeignKey("course.id"))
+    percentage_of_points_in_course = Column("percentage_of_points_in_course", Float)
+    # Required when a course is saved; NULL only for rows created before the limits.
+    min_words = Column("min_words", Integer, nullable=True)
+    max_words = Column("max_words", Integer, nullable=True)
+    builds_on_previous = Column(
+        "builds_on_previous", Boolean, nullable=False, server_default=text("false")
+    )

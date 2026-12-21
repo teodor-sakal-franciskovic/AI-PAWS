@@ -1,5 +1,4 @@
 from pydantic import BaseModel, EmailStr
-from typing import List, Optional
 
 from .submission import EvaluativeSubmissionSchema
 
@@ -10,6 +9,7 @@ class UserCreate(BaseModel):
     name: str
     surname: str
     role_id: int
+    faculty_ids: list[int] = []
 
 
 class UserResponse(BaseModel):
@@ -18,7 +18,17 @@ class UserResponse(BaseModel):
     name: str
     surname: str
     role: str
-    index: Optional[str] = None
+    index: str | None = None
+    faculty: str | None = None
+
+
+class UserSummaryResponse(BaseModel):
+    id: int
+    name: str
+    surname: str
+
+    class Config:
+        from_attributes = True
 
 
 class UpdatedUserInfo(BaseModel):
@@ -36,8 +46,8 @@ class EvaluativeUserSubmissionSchema(BaseModel):
     user_index: str
     name: str
     surname: str
-    submissions: List[EvaluativeSubmissionSchema]
+    submissions: list[EvaluativeSubmissionSchema]
 
 
 class EvaluativeUsersSubmissionResponse(BaseModel):
-    users_with_submissions: List[EvaluativeUserSubmissionSchema]
+    users_with_submissions: list[EvaluativeUserSubmissionSchema]

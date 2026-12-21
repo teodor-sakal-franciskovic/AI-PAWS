@@ -17,6 +17,7 @@ def create_user_response(user: User, role: Role):
         is_active=user.is_active,
         role=role.name,
         index=user.index,
+        faculty=user.faculty,
     )
 
 
@@ -31,7 +32,7 @@ def group_submission_data(sql_user_submissions) -> EvaluativeUsersSubmissionResp
             user_surname,
             submission_id,
             submitted_at,
-            achieved_points_percentage,
+            fulfillment_ratio,
             status,
             assignment_name,
             assignment_start_date,
@@ -67,7 +68,7 @@ def group_submission_data(sql_user_submissions) -> EvaluativeUsersSubmissionResp
                 "submission_id": submission_id,
                 "submitted_at": submitted_at,
                 "status": status,
-                "achieved_points_percentage": achieved_points_percentage,
+                "fulfillment_ratio": fulfillment_ratio,
                 "assignment_name": assignment_name,
                 "assignment_start_date": assignment_start_date,
                 "assignment_end_date": assignment_end_date,

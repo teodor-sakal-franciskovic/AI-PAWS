@@ -1,8 +1,8 @@
 import base64
+from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
-from typing import Any, List
-from datetime import datetime
 
 from .rule import EvaluativeRuleSchema
 
@@ -22,9 +22,10 @@ class SubmissionResponse(BaseModel):
     id: int
     submitted_at: datetime
     text: str | None
-    achieved_points_percentage: Any
+    fulfillment_ratio: Any
+    max_points: float | None = None
+    achieved_points: float | None = None
     submission_mode: str
-    status: Any
     rule_feedbacks: list[RuleFeedbackSchema]
     file_bytes: bytes | None = None
 
@@ -40,16 +41,50 @@ class EvaluativeSubmissionSchema(BaseModel):
     assignment_name: str
     assignment_start_date: datetime
     assignment_end_date: datetime
-    achieved_points_percentage: Any
-    rules: List[EvaluativeRuleSchema]
+    fulfillment_ratio: Any
+    rules: list[EvaluativeRuleSchema]
 
 
-class TAEvaluationGrade(BaseModel):
-    feedback_id: int
-    final_grade: int
-    fulfillment_id: int
-    final_feedback: str
+class GradingAssignmentResponse(BaseModel):
+    id: int
+    name: str
+    description: str | None = None
+    start_date: datetime
+    end_date: datetime
+    min_words: int | None = None
+    max_words: int | None = None
+    max_points: float | None = None
 
 
-class TAEvaluationGradesRequest(BaseModel):
-    evaluation_grades: List[TAEvaluationGrade]
+class GradingResultResponse(BaseModel):
+    fulfillment_ratio: float
+    achieved_points: float | None = None
+
+
+class GradingSubmissionResponse(BaseModel):
+    submission_id: int
+    submission_status: str
+    grading_status: str
+    submitted_at: datetime
+    assignment: GradingAssignmentResponse
+    result: GradingResultResponse | None = None
+
+
+class GradingSummaryResponse(BaseModel):
+    completed_submissions_count: int
+    ungraded_submissions_count: int
+    achieved_points: float
+    max_points: float
+
+
+class StudentWithSubmissionsResponse(BaseModel):
+    student_id: int
+    student_index: str | None = None
+    name: str
+    surname: str
+    summary: GradingSummaryResponse
+    submissions: list[GradingSubmissionResponse] = []
+
+
+class StudentsWithSubmissionsResponse(BaseModel):
+    students_with_submissions: list[StudentWithSubmissionsResponse] = []

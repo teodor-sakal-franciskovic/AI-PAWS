@@ -1,49 +1,49 @@
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
-from ..models.chapter import Chapter
-from ..models.chapter_grading_aspect import ChapterGradingAspect
-from ..models.grading_aspect import GradingAspect
+from ..models.assignment_rule_group import AssignmentRuleGroup
 from ..models.rule import Rule
-from ..models.feedback import Feedback
+from ..models.rule_group import RuleGroup
 
 
+# DEPRECATED
 def retrieve_rules_for_chapter(
     db: Session, chapter_name: str, include_in_prompt: bool = False
 ):
-    query = (
+    pass
+
+
+def retrieve_rules_for_assignment(db: Session, assignment_id: int):
+    return (
         db.query(
             Rule.id.label("rule_id"),
             Rule.name.label("rule_name"),
-            Rule.description.label("rule_description"),
+            func.coalesce(Rule.prompt_description, Rule.user_description).label(
+                "rule_description"
+            ),
+            Rule.user_description,
+            Rule.include_in_prompt,
+            Rule.rule_group_id,
+            or_(
+                Rule.prompt_description.is_(None), Rule.generated_description.is_(None)
+            ).label("needs_compiling"),
         )
-        .join(GradingAspect, Rule.grading_aspect_id == GradingAspect.id)
         .join(
-            ChapterGradingAspect,
-            GradingAspect.id == ChapterGradingAspect.grading_aspect_id,
+            AssignmentRuleGroup,
+            AssignmentRuleGroup.rule_group_id == Rule.rule_group_id,
         )
-        .join(Chapter, Chapter.id == ChapterGradingAspect.chapter_id)
-        .filter(func.lower(Chapter.name) == chapter_name.lower())
+        .join(RuleGroup, RuleGroup.id == Rule.rule_group_id)
+        .filter(
+            AssignmentRuleGroup.assignment_id == assignment_id,
+            RuleGroup.is_active.is_(True),
+        )
+        .order_by(Rule.rule_group_id, Rule.id)
+        .all()
     )
-
-    if include_in_prompt:
-        query = query.filter(Rule.include_in_prompt.is_(True))
-
-    results = query.all()
-    return results
 
 
 def retrieve_by_id(db: Session, id: int):
     return db.query(Rule).filter(Rule.id == id).first()
-
-
-def retrieve_rule_by_feedback_id(db: Session, feedback_id: int) -> Rule:
-    return (
-        db.query(Rule)
-        .join(Feedback, Feedback.rule_id == Rule.id)
-        .filter(Feedback.id == feedback_id)
-        .first()
-    )
 
 
 def retrieve_all(db: Session):

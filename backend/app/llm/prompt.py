@@ -1,32 +1,21 @@
-from fastapi import HTTPException
-from langchain.output_parsers import PydanticOutputParser
-from langchain.prompts import ChatPromptTemplate
 from typing import Any, Dict
-from sqlalchemy.orm import Session
+
+from pydantic import ValidationError
 
 from ..models.historical_profile import HistoricalProfile
 from ..models.prompt_template import PromptTemplate
 from ..models.submission import Submission
-from ..models.rule import Rule
+from ..settings import settings
+from ..utils.logger import logger
 
-from .schema import (
-    LLMFeedbackResponse,
-    LLMAdditionalFeedbackResponse,
-    LLMEvaluationResponse,
-    LLMUpdatedKnowledge,
-    LLMInitialKnowledgeResponse,
-)
+LLM_MAX_TOKENS = 16000
+LLM_EFFORT = "medium"
+LLM_FALLBACK_BETA = "server-side-fallback-2026-07-01"
+MAX_LLM_ATTEMPTS = 3
 
-from ..schemas.submission import TAEvaluationGrade
-from ..repository.rule import retrieve_rule_by_feedback_id
 
-_LLM_SCHEMA_MAP = {
-    "LLMFeedbackResponse": LLMFeedbackResponse,
-    "LLMAdditionalFeedbackResponse": LLMAdditionalFeedbackResponse,
-    "LLMEvaluationResponse": LLMEvaluationResponse,
-    "LLMUpdatedKnowledge": LLMUpdatedKnowledge,
-    "LLMInitialKnowledgeResponse": LLMInitialKnowledgeResponse,
-}
+class LLMRefusalError(Exception):
+    pass
 
 
 def generate_system_prompt(
@@ -68,17 +57,125 @@ def generate_user_prompt_for_initial_interactive_and_evaluative_mode(
     return user_prompt
 
 
-def construct_evaluative_conclusion_object(
-    db: Session,
-    ta_evaluation_grades: list[TAEvaluationGrade],
+def generate_evaluative_user_prompt(
+    prompt_template: PromptTemplate,
+    assignment_name: str,
+    paper_text: str,
+    rules: list,
+    all_rules: list,
+    assignment_description: str | None = None,
 ):
-    evaluative_conclusion_object = ""
-    for ta_evaluation_grade in ta_evaluation_grades:
-        rule: Rule = retrieve_rule_by_feedback_id(db, ta_evaluation_grade.feedback_id)
-        current_object = f"Naziv pravila: {rule.name}\n\n Opis pravila: {rule.description}\n\n Ocena: {ta_evaluation_grade.final_grade}\n\n Obrazloženje ocene: {ta_evaluation_grade.final_feedback}\n\n"
-        evaluative_conclusion_object += current_object
+    description = (assignment_description or "").replace(
+        "</assignment_description>", ""
+    ).strip()
+    description_block = (
+        f"<assignment_description>\n{description}\n</assignment_description>\n\n"
+        if description
+        else ""
+    )
+    rule_group_criteria = "\n".join(
+        f'<rule id="{rule.rule_id}" name="{rule.rule_name}">\n{rule.rule_description}\n</rule>'
+        for rule in rules
+    )
+    shared_text, closing_text = prompt_template.user_text.split("{rule_group_criteria}")
+    return [
+        {
+            "type": "text",
+            "text": shared_text.format(
+                assignment_name=assignment_name,
+                assignment_description=description_block,
+                paper_text=paper_text.replace("</paper>", ""),
+                all_rules="\n".join(
+                    f"- {rule.rule_name}: {rule.user_description or ''}"
+                    for rule in all_rules
+                ),
+            ),
+            "cache_control": {"type": "ephemeral"},
+        },
+        {"type": "text", "text": rule_group_criteria + closing_text},
+    ]
 
-    return evaluative_conclusion_object
+
+def generate_interactive_check_prompt(
+    prompt_template: PromptTemplate,
+    assignment_name: str,
+    assignment_description: str | None,
+    all_rules: list,
+    previous_text: str,
+    student_text: str,
+    partial: bool,
+    rules: list,
+):
+    """Three blocks: what every check of the assignment shares (cached for an hour),
+    the texts shared by the parallel calls of one check, and this call's rules."""
+
+    def clean(value: str | None, tag: str) -> str:
+        return (value or "").replace(f"</{tag}>", "").strip()
+
+    def block(tag: str, value: str) -> str:
+        return f"<{tag}>\n{value}\n</{tag}>\n\n" if value else ""
+
+    shared, texts, criteria = prompt_template.user_text.split("{cache_break}")
+    return [
+        {
+            "type": "text",
+            "text": shared.format(
+                assignment_name=assignment_name,
+                assignment_description=block(
+                    "assignment_description",
+                    clean(assignment_description, "assignment_description"),
+                ),
+                all_rules="\n".join(
+                    f"- {rule.rule_name}: {rule.user_description or ''}"
+                    for rule in all_rules
+                ),
+            ),
+            "cache_control": {"type": "ephemeral", "ttl": "1h"},
+        },
+        {
+            "type": "text",
+            "text": texts.format(
+                previous_text=block(
+                    "previous_text", clean(previous_text, "previous_text")
+                ),
+                completeness="partial" if partial else "whole",
+                # Not stripped: anchors are searched in the text as sent.
+                student_text=student_text.replace("</student_text>", ""),
+            ),
+            "cache_control": {"type": "ephemeral"},
+        },
+        {
+            "type": "text",
+            "text": criteria.format(
+                rule_group_criteria="\n".join(
+                    f'<rule id="{rule.rule_id}" name="{rule.rule_name}">\n{rule.rule_description}\n</rule>'
+                    for rule in rules
+                )
+            ),
+        },
+    ]
+
+
+def generate_rule_compilation_user_prompt(
+    prompt_template: PromptTemplate,
+    rule_group_name: str,
+    rules_to_process: list,
+    other_rules: list,
+):
+    def render(rules: list) -> str:
+        return (
+            "\n".join(
+                f"- id {rule.id}, {rule.name}: {rule.user_description or ''}"
+                for rule in rules
+            )
+            or "None"
+        )
+
+    return prompt_template.user_text.format(
+        rule_group_name=rule_group_name,
+        rules_to_process=render(rules_to_process),
+        other_rules=render(other_rules),
+    )
 
 
 def generate_additional_interactive_user_prompt(
@@ -95,55 +192,61 @@ def generate_additional_interactive_user_prompt(
     return user_prompt
 
 
-def generate_evaluative_summarised_knowledge_user_prompt(
-    user_prompt_template: str,
-    evaluative_conclusion: str,
-    latest_historical_profile_summary: str,
+def call_llm(llm, response_schema, system_prompt, user_prompt, on_start=None):
+    with llm.beta.messages.stream(
+        model=settings.llm_name,
+        max_tokens=LLM_MAX_TOKENS,
+        betas=[LLM_FALLBACK_BETA],
+        fallbacks="default",
+        output_config={"effort": LLM_EFFORT},
+        output_format=response_schema,
+        system=system_prompt,
+        messages=[{"role": "user", "content": user_prompt}],
+    ) as stream:
+        if on_start:
+            for _ in stream:
+                on_start()
+                break
+        message = stream.get_final_message()
+    usage = message.usage
+    logger.info(
+        f"LLM usage: {usage.input_tokens} uncached input tokens, "
+        f"{usage.cache_creation_input_tokens} written to cache, "
+        f"{usage.cache_read_input_tokens} read from cache, "
+        f"{usage.output_tokens} output tokens"
+    )
+    if any(block.type == "fallback" for block in message.content):
+        logger.warning(f"The LLM request was answered by a fallback model: {message.model}")
+    if message.stop_reason == "refusal":
+        raise LLMRefusalError(f"The LLM declined the request: {message.stop_details}")
+    if message.parsed_output is None:
+        raise ValueError(f"The LLM returned no output, stop reason: {message.stop_reason}")
+    return message.parsed_output
+
+
+def call_llm_with_checks(
+    llm, response_schema, system_prompt, user_prompt, required_check, on_start=None
 ):
-    user_prompt = user_prompt_template.format(
-        summarised_knowledge=latest_historical_profile_summary,
-        evaluative_conclusion=evaluative_conclusion,
+    problem = None
+    for attempt in range(1, MAX_LLM_ATTEMPTS + 1):
+        try:
+            response = call_llm(
+                llm, response_schema, system_prompt, user_prompt, on_start
+            )
+        except LLMRefusalError:
+            raise
+        except Exception as e:
+            problem = (
+                e.errors(include_url=False, include_input=False)
+                if isinstance(e, ValidationError)
+                else str(e)
+            )
+            logger.warning(f"LLM attempt {attempt} failed: {problem}")
+            continue
+        problem = required_check(response)
+        if not problem:
+            return response
+        logger.warning(f"LLM attempt {attempt} rejected: {problem}")
+    raise RuntimeError(
+        f"LLM response still invalid after {MAX_LLM_ATTEMPTS} attempts: {problem}"
     )
-    return user_prompt
-
-
-def initialise_format_instructions(pydantic_object_name: str):
-    parser = PydanticOutputParser(
-        pydantic_object=_initialise_llm_response_schema(pydantic_object_name)
-    )
-    format_instructions = (
-        parser.get_format_instructions().replace("{", "{{").replace("}", "}}")
-    )
-    return parser, format_instructions
-
-
-def generate_whole_prompt(format_instructions):
-    prompt = ChatPromptTemplate.from_messages(
-        [
-            ("system", "{system_prompt}"),
-            (
-                "user",
-                "{user_prompt}\n\n"
-                "Vrati podatke u sledećem JSON formatu:\n" + format_instructions,
-            ),
-        ]
-    )
-    return prompt
-
-
-def call_llm(prompt, llm, parser, system_prompt, user_prompt):
-    chain = prompt | llm | parser
-    response = chain.invoke(
-        {"system_prompt": system_prompt, "user_prompt": user_prompt}
-    )
-    return response
-
-
-def _initialise_llm_response_schema(pydantic_object_name: str):
-    schema = _LLM_SCHEMA_MAP.get(pydantic_object_name)
-    if not schema:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Can't initialise LLM response schema, unknown pydantic object name: {pydantic_object_name}",
-        )
-    return schema

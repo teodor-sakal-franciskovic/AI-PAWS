@@ -12,25 +12,25 @@ from ..dependencies.llm import initialise_llm
 
 from ..services.assignment import (
     create_assignment,
+    get_assignment_rules,
     retrieve_active_assignments_for_student,
     retrieve_previous_assignments_for_student,
-    retrieve_submission_files_for_assignment,
     retrieve_assignments,
 )
-from ..services.chapter import extract_pdf_to_markdown, retrieve_chapter_object_by_id
-from ..services.submission import save_submission
+from ..services.chapter import extract_pdf, retrieve_chapter_object_by_id
+from ..services.submission import create_evaluative_submission, save_submission
 
 from ..tasks.assignment import retrieve_llm_grading, retrieve_llm_feedback
 
 from ..models.submission import Submission, SubmissionStatus
 from ..models.user import User
 from ..models.role import Role
-from ..models.chapter import Chapter
 
-from ..schemas.response import GenericResponse
+from ..schemas.response import GenericResponse, IdResponse
 from ..schemas.assignment import (
     AssignmentCreate,
     AssignmentResponse,
+    AssignmentRulesResponse,
     SubmittedSubmissionForAssignmentResponse,
 )
 
@@ -45,7 +45,7 @@ router = APIRouter(
 @router.post("/", response_model=GenericResponse)
 def create_assignment_endpoint(
     body: AssignmentCreate,
-    role: Annotated[Role, Depends(require_role("TA"))],
+    role: Annotated[Role, Depends(require_role("Instructor"))],
     db: Session = Depends(get_db),
 ):
     assignment_response: AssignmentResponse = create_assignment(db, body)
@@ -102,7 +102,7 @@ def retrieve_previous_assignments_endpoint(
 
 @router.get("/")
 def retrieve_all_assignments_endpoint(
-    role: Annotated[Role, Depends(require_role("TA"))],
+    role: Annotated[Role, Depends(require_role("Instructor"))],
     db: Session = Depends(get_db),
 ):
     assignments_response: list[AssignmentResponse] = retrieve_assignments(db)
@@ -117,13 +117,23 @@ def retrieve_all_assignments_endpoint(
     )
 
 
-@router.get("/{assignment_id}/submissions/files")
-def retrieve_submission_files_endpoint(
+@router.get("/{assignment_id}/rules", response_model=GenericResponse)
+def get_assignment_rules_endpoint(
     assignment_id: int,
-    role: Annotated[Role, Depends(require_role("TA"))],
+    role: Annotated[Role, Depends(require_role())],
+    current_user: Annotated[User, Depends(get_current_active_user)],
     db: Session = Depends(get_db),
 ):
-    return retrieve_submission_files_for_assignment(db, assignment_id)
+    assignment_rules = get_assignment_rules(db, assignment_id, current_user.id, role.name)
+    return JSONResponse(
+        status_code=200,
+        content=GenericResponse(
+            message="Successfully retrieved the assignment's rules.",
+            data=AssignmentRulesResponse.model_validate(assignment_rules).model_dump(
+                mode="json"
+            ),
+        ).model_dump(),
+    )
 
 
 @router.post(
@@ -139,19 +149,19 @@ def upload_chapter_interactive(
     llm=Depends(initialise_llm),
     file: UploadFile = File(...),
 ):
-    chapter: Chapter = retrieve_chapter_object_by_id(db, chapter_id)
+    chapter = retrieve_chapter_object_by_id(db, chapter_id)
     chapter_name: str = chapter.name.lower()
     file_bytes = anyio.run(file.read)
-    markdown_text = extract_pdf_to_markdown(file_bytes)
+    markdown_text = extract_pdf(file_bytes).markdown
     submission: Submission = save_submission(
         db,
         markdown_text,
-        chapter_name,
         "Interactive mode",
         current_user.id,
         assignment_id,
         file_bytes,
         SubmissionStatus.PENDING,
+        file_name=file.filename,
     )
 
     background_tasks.add_task(
@@ -168,42 +178,32 @@ def upload_chapter_interactive(
 
 
 @router.post(
-    "/{assignment_id}/chapters/{chapter_id}/evaluative",
+    "/{assignment_id}/submissions/evaluative",
     response_model=GenericResponse,
+    status_code=201,
 )
-def upload_chapter_evaluative(
+def submit_evaluative_endpoint(
     assignment_id: int,
-    chapter_id: int,
     background_tasks: BackgroundTasks,
+    role: Annotated[Role, Depends(require_role("Student"))],
     current_user: Annotated[User, Depends(get_current_active_user)],
     db: Session = Depends(get_db),
     llm=Depends(initialise_llm),
     file: UploadFile = File(...),
 ):
-    chapter: Chapter = retrieve_chapter_object_by_id(db, chapter_id)
-    chapter_name: str = chapter.name.lower()
-    file_bytes = anyio.run(file.read)
-    markdown_text = extract_pdf_to_markdown(file_bytes)
-
-    submission: Submission = save_submission(
+    submission_id = create_evaluative_submission(
         db,
-        markdown_text,
-        chapter_name,
-        "Evaluative mode",
-        current_user.id,
         assignment_id,
-        file_bytes,
-        SubmissionStatus.PENDING,
+        current_user.id,
+        file.file.read(),
+        file.filename,
+        file.content_type,
     )
-
-    background_tasks.add_task(
-        retrieve_llm_grading, submission.id, current_user.id, chapter_name, llm
-    )
-
+    background_tasks.add_task(retrieve_llm_grading, submission_id, llm)
     return JSONResponse(
-        status_code=200,
+        status_code=201,
         content=GenericResponse(
-            message=f"Chapter '{chapter_name}' uploaded successfully.",
-            data={"submission_id": submission.id},
+            message="Submission received. It is being graded in the background.",
+            data=IdResponse(id=submission_id).model_dump(),
         ).model_dump(),
     )
