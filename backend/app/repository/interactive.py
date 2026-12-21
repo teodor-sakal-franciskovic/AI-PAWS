@@ -10,6 +10,14 @@ from ..models.interactive import (
 from ..models.submission import Submission
 
 
+def fail_pending_checks(db: Session) -> int:
+    return (
+        db.query(InteractiveCheck)
+        .filter(InteractiveCheck.status == CheckStatus.PENDING.value)
+        .update({InteractiveCheck.status: CheckStatus.FAILED.value}, synchronize_session=False)
+    )
+
+
 def retrieve_draft(
     db: Session, student_id: int, assignment_id: int
 ) -> InteractiveDraft | None:

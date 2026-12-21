@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
@@ -28,6 +30,14 @@ from .routers import (
     submission_mode,
     user,
 )
+from .services.interrupted_work import fail_interrupted_background_work
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    fail_interrupted_background_work()
+    yield
+
 
 description = """
 
@@ -108,6 +118,7 @@ app = FastAPI(
     },
     docs_url="/documentation",
     redoc_url=None,
+    lifespan=lifespan,
 )
 
 """

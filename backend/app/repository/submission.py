@@ -198,6 +198,14 @@ def retrieve_completed_submissions_in_course(
     )
 
 
+def fail_pending_submissions(db: Session) -> int:
+    return (
+        db.query(Submission)
+        .filter(Submission.status == SubmissionStatus.PENDING.value)
+        .update({Submission.status: SubmissionStatus.FAILED.value}, synchronize_session=False)
+    )
+
+
 def update_status(db: Session, id: int, status: SubmissionStatus):
     submission = db.query(Submission).filter(Submission.id == id).first()
     submission.status = status
