@@ -1,25 +1,21 @@
-import enum
 from typing import Annotated
 
-from pydantic import AfterValidator
+from pydantic import AfterValidator, BaseModel
 
 
-class Competency(str, enum.Enum):
-    CONTENT = "CON"
-    ORGANISATION = "ORG"
-    MECHANICS = "MCH"
-    GRAMMAR = "GRM"
-    VOCABULARY = "VOC"
+class CompetencyResponse(BaseModel):
+    code: str
+    name: str
 
 
-def _unique_in_order(value: list[Competency]) -> list[Competency]:
-    return [competency for competency in Competency if competency in value]
+def _without_duplicates(value: list[str]) -> list[str]:
+    return list(dict.fromkeys(value))
 
 
-Competencies = Annotated[list[Competency], AfterValidator(_unique_in_order)]
+Competencies = Annotated[list[str], AfterValidator(_without_duplicates)]
 
 
-def _each_in_one_step(value: list[list[Competency]]) -> list[list[Competency]]:
+def _each_in_one_step(value: list[list[str]]) -> list[list[str]]:
     competencies = [competency for step in value for competency in step]
     if len(competencies) != len(set(competencies)):
         raise ValueError("a competency can be in only one step")

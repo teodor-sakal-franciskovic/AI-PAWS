@@ -24,6 +24,7 @@ from ..repository.rule_group import (
     update_rule_group as update_rule_group_repo,
 )
 from ..schemas.rule_group import RuleGroupCreate, RuleGroupUpdate
+from .competency import sort_competencies
 
 
 def _audit(db: Session, entity) -> dict:
@@ -80,6 +81,12 @@ def is_name_available(db: Session, name: str, exclude_id: int | None = None) -> 
     return not name_exists(db, name, exclude_id)
 
 
+def _sort_rule_competencies(db: Session, rules: list) -> None:
+    competencies = sort_competencies(db, [rule.competencies for rule in rules])
+    for rule, codes in zip(rules, competencies):
+        rule.competencies = codes
+
+
 def create_rule_group(db: Session, data: RuleGroupCreate, user_id: int) -> int:
     if name_exists(db, data.name):
         raise ApiError(
@@ -87,6 +94,7 @@ def create_rule_group(db: Session, data: RuleGroupCreate, user_id: int) -> int:
             "RULE_GROUP_NAME_ALREADY_EXISTS",
             "A rule group with this name already exists.",
         )
+    _sort_rule_competencies(db, data.rules)
     rule_group = create_rule_group_repo(db, data.name, data.rules, user_id)
     return rule_group.id
 
@@ -104,6 +112,7 @@ def update_rule_group(
             "RULE_GROUP_NAME_ALREADY_EXISTS",
             "A rule group with this name already exists.",
         )
+    _sort_rule_competencies(db, data.rules)
     return update_rule_group_repo(db, rule_group, data.name, data.rules, user_id)
 
 

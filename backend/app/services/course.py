@@ -21,6 +21,7 @@ from ..repository.submission_mode import (
     retrieve_by_name as retrieve_submission_mode_by_name,
 )
 from ..schemas.course import CourseCreate, CourseUpdate
+from .competency import sort_competencies
 from .points import refresh_course_points
 
 # Sent by the FE for "interactive + evaluative"; no stored assignment has it.
@@ -38,10 +39,13 @@ def require_course_access(db: Session, course_id: int, instructor_id: int) -> Co
     return course
 
 
-def _split_combined_assignments(db: Session, assignments: list) -> list:
+def _prepare_assignments(db: Session, assignments: list) -> list:
     """An assignment sent as both interactive and evaluative becomes one of each."""
     result = []
     for assignment in assignments:
+        assignment.competency_order = sort_competencies(
+            db, assignment.competency_order
+        )
         if assignment.submission_mode_id != COMBINED_MODE_ID:
             result.append(assignment)
             continue
@@ -67,7 +71,7 @@ def create_course(db: Session, data: CourseCreate, user_id: int) -> int:
         raise ApiError(
             409, "COURSE_NAME_ALREADY_EXISTS", "A course with this name already exists."
         )
-    data.assignments = _split_combined_assignments(db, data.assignments)
+    data.assignments = _prepare_assignments(db, data.assignments)
     course = create_and_populate_course(db, data, user_id)
     return course.id
 
@@ -82,7 +86,7 @@ def update_course(
         raise ApiError(
             409, "COURSE_NAME_ALREADY_EXISTS", "A course with this name already exists."
         )
-    data.assignments = _split_combined_assignments(db, data.assignments)
+    data.assignments = _prepare_assignments(db, data.assignments)
     update_course_repo(db, course, data, user_id)
     refresh_course_points(db, course_id)
 

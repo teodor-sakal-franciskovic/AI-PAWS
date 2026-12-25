@@ -429,6 +429,23 @@ data part is None, only the message gets returned.
     }
   ]
 ```
+## /competencies
+### Brief Summary
+| Method | Path                      | Description                                   | FE Usage                                 |
+|--------|---------------------------|-----------------------------------------------|----------------------------------------------|
+| GET    | `/`            | Retrieval of the academic writing competencies            | Choosing a rule's `competencies` and an assignment's `competency_order`                            |
+### Return Value Examples
+#### `GET /`
+```json
+[
+  { "code": "CON", "name": "Content" },
+  { "code": "ORG", "name": "Organisation" },
+  { "code": "MCH", "name": "Mechanics" },
+  { "code": "GRM", "name": "Grammar" },
+  { "code": "VOC", "name": "Vocabulary" }
+]
+```
+- Everywhere else, a competency is sent and returned as its `code`.
 ## /chapters
 ### Brief Summary
 | Method | Path                      | Description                                   | FE Usage                                 |

@@ -37,6 +37,7 @@ from app.models.rule_feedback_submission import RuleFeedbackSubmission  # noqa
 from app.models.rule_group import RuleGroup  # noqa
 from app.models.submission import Submission  # noqa
 from app.models.submission_mode import SubmissionMode  # noqa
+from app.models.competency import Competency  # noqa
 from app.models.user import User  # noqa
 from app.models.user_course_points import UserCoursePoints  # noqa
 from app.models.user_faculty import UserFaculty  # noqa

@@ -16,6 +16,7 @@ from .routers import (
     assignment,
     auth,
     chapter,
+    competency,
     course,
     faculty,
     feedback,
@@ -224,6 +225,7 @@ app.include_router(group.router)
 app.include_router(feedback.router)
 app.include_router(assignment.router)
 app.include_router(submission_mode.router)
+app.include_router(competency.router)
 app.include_router(course.router)
 app.include_router(rule_group.router)
 app.include_router(language.router)
