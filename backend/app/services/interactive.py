@@ -42,6 +42,7 @@ from ..repository.student_pages import (
 from ..schemas.interactive import DraftRequest
 from ..utils.words import check_pdf_word_limits, count_words
 from .chapter import extract_pdf
+from .interactive_check import rule_steps
 from .student_pages import _full_name, _is_running, _now
 from .submission import PDF_CONTENT_TYPE
 
@@ -105,6 +106,7 @@ def _rule_groups(rows) -> list[dict]:
                 "name": row.rule_name,
                 "user_description": row.user_description,
                 "generated_description": row.generated_description,
+                "competencies": row.competencies,
             }
         )
     return list(groups.values())
@@ -121,10 +123,16 @@ def _unchecked_rule_groups(db: Session, assignment_id: int) -> list[dict]:
     return groups
 
 
-def _rules_signature(rule_groups: list[dict]) -> list[tuple]:
+def _rules_signature(rule_groups: list[dict], order: list[list[str]]) -> list[tuple]:
     """What has to stay the same for an old result to still apply."""
+    steps = rule_steps(rule_groups, order)
     return sorted(
-        (rule["id"], rule["name"], rule["user_description"] or "")
+        (
+            rule["id"],
+            rule["name"],
+            rule["user_description"] or "",
+            steps[rule["id"]],
+        )
         for group in rule_groups
         for rule in group["rules"]
     )
@@ -397,6 +405,8 @@ def get_workspace(db: Session, assignment_id: int, student_id: int) -> dict:
             "min_words": assignment.min_words,
             "max_words": assignment.max_words,
             "builds_on_previous": assignment.builds_on_previous,
+            "initial_text": assignment.initial_text,
+            "competency_order": assignment.competency_order,
         },
         "draft": {
             "content": draft.content,
@@ -515,7 +525,8 @@ def start_check(
         and last.text == text
         and last.context_submission_id == submission_id
         and last.context_version_id == version_id
-        and _rules_signature(last.rule_groups) == _rules_signature(rule_groups)
+        and _rules_signature(last.rule_groups, last.competency_order)
+        == _rules_signature(rule_groups, assignment.competency_order)
     ):
         db.commit()
         return last, False
@@ -529,6 +540,7 @@ def start_check(
         text=text,
         word_count=word_count,
         rule_groups=rule_groups,
+        competency_order=assignment.competency_order,
         context_submission_id=submission_id,
         context_version_id=version_id,
     )

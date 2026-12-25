@@ -8,6 +8,7 @@ from sqlalchemy import (
     String,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 
 from .base import AcademicWritingSchema
 
@@ -30,4 +31,9 @@ class Assignment(AcademicWritingSchema):
     max_words = Column("max_words", Integer, nullable=True)
     builds_on_previous = Column(
         "builds_on_previous", Boolean, nullable=False, server_default=text("false")
+    )
+    # In the editor's own format; interactive mode starts from it.
+    initial_text = Column("initial_text", String, nullable=True)
+    competency_order = Column(
+        "competency_order", JSONB, nullable=False, default=list, server_default="[]"
     )

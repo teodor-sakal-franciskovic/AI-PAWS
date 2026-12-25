@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from .competency import Competencies
+
 
 class RuleEvaluationRequest(BaseModel):
     rule_id: int
@@ -90,6 +92,7 @@ class EvaluationRuleResponse(BaseModel):
     include_in_prompt: bool
     description: str | None = None
     generated_description: str | None = None
+    competencies: Competencies = []
     evaluation: RuleEvaluationDetailResponse
 
 

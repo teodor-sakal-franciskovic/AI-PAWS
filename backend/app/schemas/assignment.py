@@ -4,7 +4,11 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from .competency import CompetencyOrder
 from .rule_group import RuleGroupLink, RuleGroupResponse
+
+
+MAX_INITIAL_TEXT_LENGTH = 2_000_000
 
 
 class AssignmentInput(BaseModel):
@@ -12,6 +16,8 @@ class AssignmentInput(BaseModel):
     min_words: int = Field(ge=1, le=200_000)
     max_words: int = Field(ge=1, le=200_000)
     builds_on_previous: bool = False
+    initial_text: str | None = Field(default=None, max_length=MAX_INITIAL_TEXT_LENGTH)
+    competency_order: CompetencyOrder = []
 
     @model_validator(mode="after")
     def _ordered_word_limits(self):
@@ -23,6 +29,12 @@ class AssignmentInput(BaseModel):
     @classmethod
     def _blank_description_is_none(cls, value: str | None) -> str | None:
         return (value or "").strip() or None
+
+    @field_validator("initial_text")
+    @classmethod
+    def _blank_initial_text_is_none(cls, value: str | None) -> str | None:
+        value = (value or "").replace("\x00", "")
+        return value if value.strip() else None
 
 
 class AssignmentCreate(AssignmentInput):
@@ -67,6 +79,8 @@ class AssignmentDetailResponse(BaseModel):
     min_words: int | None = None
     max_words: int | None = None
     builds_on_previous: bool = False
+    initial_text: str | None = None
+    competency_order: CompetencyOrder = []
     rule_groups: list[RuleGroupResponse] = []
 
     class Config:

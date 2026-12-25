@@ -212,6 +212,7 @@ def get_assignment_rules(
                 "user_description": row.user_description,
                 "generated_description": row.generated_description,
                 "include_in_prompt": row.include_in_prompt,
+                "competencies": row.competencies,
             }
         )
 

@@ -115,6 +115,7 @@ def create_rule_group(
                 name=rule_data.name,
                 user_description=rule_data.user_description,
                 include_in_prompt=rule_data.include_in_prompt,
+                competencies=rule_data.competencies,
                 prompt_description=None,
                 rule_group_id=rule_group.id,
             )
@@ -150,6 +151,7 @@ def update_rule_group(
             rule.name = rule_data.name
             rule.user_description = rule_data.user_description
             rule.include_in_prompt = rule_data.include_in_prompt
+            rule.competencies = rule_data.competencies
             if description_changed:
                 rule.prompt_description = None
                 rule.generated_description = None
@@ -160,6 +162,7 @@ def update_rule_group(
                 name=rule_data.name,
                 user_description=rule_data.user_description,
                 include_in_prompt=rule_data.include_in_prompt,
+                competencies=rule_data.competencies,
                 prompt_description=None,
                 rule_group_id=rule_group.id,
             )

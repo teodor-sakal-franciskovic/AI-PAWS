@@ -54,6 +54,9 @@ class InteractiveCheck(AcademicWritingSchema):
     word_count = Column("word_count", Integer, nullable=False)
     # The rules as they were at check time; the results are added when it completes.
     rule_groups = Column("rule_groups", JSONB, nullable=False)
+    competency_order = Column(
+        "competency_order", JSONB, nullable=False, default=list, server_default="[]"
+    )
     context_submission_id = Column(
         "context_submission_id", Integer, ForeignKey("submission.id")
     )

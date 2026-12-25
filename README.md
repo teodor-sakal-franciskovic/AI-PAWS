@@ -224,7 +224,8 @@ multipart/form-data with a single "file" field containing the PDF
             "name": "Final Paragraph",
             "user_description": "Results must be summarized and future work outlined.",
             "generated_description": "The final paragraph summarizes the results and outlines future work.",
-            "include_in_prompt": true
+            "include_in_prompt": true,
+            "competencies": ["CON", "ORG"]
           }
         ]
       }
@@ -673,11 +674,13 @@ data part is None, only the message gets returned.
       "description": "Build a semantic page and style it with CSS.",
       "start_date": "2026-03-02T00:00:00.000Z",
       "end_date": "2026-03-22T23:59:59.000Z",
-      "submission_mode_id": 3,
+      "submission_mode_id": 2,
       "percentage_of_points_in_course": 20,
       "min_words": 500,
       "max_words": 900,
       "builds_on_previous": false,
+      "initial_text": null,
+      "competency_order": [["CON", "ORG"], ["GRM"]],
       "rule_groups": [
         { "id": 3, "percentage_of_points_in_assignment": 60 }
       ]
@@ -687,7 +690,11 @@ data part is None, only the message gets returned.
 ```
 - An assignment's `description` is optional text shown to students and instructors. Whitespace is trimmed, and an empty or missing value is stored as `null`.
 - `min_words` and `max_words` are **required** for every assignment (whole numbers, 1 to 200,000, `min_words` ≤ `max_words`). For an evaluative assignment they apply to the whole uploaded document; for an interactive one to the text written in the editor, where only the maximum is enforced.
+- `submission_mode_id`: `1` interactive, `2` evaluative, `3` both. With `3`, two separate assignments are created with everything else the same: an interactive one and an evaluative one. From then on `GET` returns them with `1` and `2`, and each is edited on its own. An assignment that already has an `id` can't be sent with `3` (`400 VALIDATION_ERROR`).
+- `percentage_of_points_in_course`: only evaluative assignments carry points. For an interactive one it's always `null`, whatever is sent. If it's missing for an evaluative one, that one gets 100 / the number of evaluative assignments.
 - `builds_on_previous` (default `false`): interactive mode gives the AI the student's earlier chapters as context (see `## Interactive mode`).
+- `initial_text` (default `null`): a text the student starts from in interactive mode, e.g. one with mistakes to correct. It's in the editor's own format, like `draft.content`, stored as it is, up to 2,000,000 characters; a blank one is stored as `null`.
+- `competency_order` (default `[]`): in which order interactive mode checks the rules, as a list of steps, each a list of competencies: `[["CON", "ORG"], ["GRM"], ["MCH", "VOC"]]` (see **Order of checking** in `## Interactive mode`). The codes are listed in `## /rule-groups`. A competency can be in only one step (`400 VALIDATION_ERROR`); empty steps are dropped. Neither this nor `initial_text` affects evaluative assignments.
 #### `PUT /{course_id}`
 - Same shape as `POST /`, except assignments may carry an `id` (update) or omit it (create); any existing assignment not present in the payload is deleted.
 - An assignment's `description` is replaced like every other field: leave it out (or send `null`) and the stored one is cleared.
@@ -775,12 +782,14 @@ data part is None, only the message gets returned.
         "description": "Build a semantic page and style it with CSS.",
         "start_date": "2026-03-02T00:00:00Z",
         "end_date": "2026-03-22T23:59:59Z",
-        "submission_mode_id": 3,
+        "submission_mode_id": 2,
         "submission_mode_name": "Evaluative mode",
         "percentage_of_points_in_course": 20,
         "min_words": 500,
         "max_words": 900,
         "builds_on_previous": false,
+        "initial_text": null,
+        "competency_order": [["CON", "ORG"], ["GRM"]],
         "rule_groups": [
           {
             "id": 3,
@@ -792,7 +801,8 @@ data part is None, only the message gets returned.
                 "name": "Semantic Elements",
                 "user_description": "Use semantic tags like main.",
                 "generated_description": "Use semantic HTML tags such as main.",
-                "include_in_prompt": true
+                "include_in_prompt": true,
+                "competencies": ["CON", "ORG"]
               }
             ]
           }
@@ -1063,6 +1073,7 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
           "position": 1,
           "name": "Siri problem",
           "include_in_prompt": true,
+          "competencies": ["CON", "ORG"],
           "description": "Siri problem koji rad obradjuje treba da bude jasno predstavljen.",
           "evaluation": {
             "ai_suggestion": {
@@ -1164,6 +1175,7 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
 
 ## /rule-groups
 - When a rule group is saved, an LLM call in the background turns each new or changed rule's `user_description` into two generated texts. The call covers the whole group, so rules don't overlap. Rules whose description didn't change keep their existing texts.
+- `competencies` (default `[]`): which academic writing competencies a rule covers, any of `CON` (content), `ORG` (organisation), `MCH` (mechanics), `GRM` (grammar) and `VOC` (vocabulary). Returned in that order, without duplicates; an unknown code gives `400 VALIDATION_ERROR`. `PUT` replaces them like every other field, so leaving them out clears them. They don't affect evaluative grading.
   - **Grading criteria**, used only by the AI grader and not returned by the API: up to 4 yes/no checks, plus a line defining grades 2, 1 and 0.
   - **`generated_description`**: the instructor's description restated for display. It keeps the meaning and is only made more precise where needed. It's returned on rules in `/rule-groups`, `/courses`, `/assignments/{assignment_id}/rules` and the evaluation page, and is `null` until generated.
 - Both are written in the language of the rule's description.
@@ -1188,7 +1200,8 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
     {
       "name": "Use Const",
       "user_description": "Always prefer const",
-      "include_in_prompt": true
+      "include_in_prompt": true,
+      "competencies": ["CON", "ORG"]
     }
   ]
 }
@@ -1202,12 +1215,14 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
       "id": 11,
       "name": "Use Const",
       "user_description": "Prefer const whenever possible",
-      "include_in_prompt": true
+      "include_in_prompt": true,
+      "competencies": ["CON", "ORG"]
     },
     {
       "name": "Use Strict Equality",
       "user_description": "Prefer === over ==",
-      "include_in_prompt": true
+      "include_in_prompt": true,
+      "competencies": ["CON", "ORG"]
     }
   ]
 }
@@ -1267,7 +1282,8 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
         "name": "Semantic Elements",
         "user_description": "Use semantic tags like main.",
         "generated_description": "Use semantic HTML tags such as main.",
-        "include_in_prompt": true
+        "include_in_prompt": true,
+        "competencies": ["CON", "ORG"]
       }
     ],
     "audit": {
@@ -1783,8 +1799,16 @@ The rules in the workspace and in a check have this shape:
 - `explanation`:
   - `FULFILLED`: always exactly `Pravilo je važeće`.
   - `PARTIALLY_FULFILLED` / `NOT_FULFILLED`: written in the course's `feedback_language`, in a formal tone. It says what is wrong and guides the student's thinking, without giving the solution or examples.
-  - `NOT_CHECKED`: `null` if the rule was never checked. If the AI couldn't assess it, a fixed sentence: the text isn't long enough yet (a rule about the whole chapter, while the text is shorter than `min_words`), or there is no text of the earlier chapters.
+  - `NOT_CHECKED`: `null` if the rule was never checked. If the AI couldn't assess it, a fixed sentence: the text isn't long enough yet (a rule about the whole chapter, while the text is shorter than `min_words`), there is no text of the earlier chapters, or the rules of an earlier step have to be fulfilled first (see **Order of checking** below).
 - `anchors` are the passages to highlight (empty if the remark isn't about a specific passage, or the passage couldn't be found). `start`/`end` are positions in the `text` that was checked, in UTF-16 units (JavaScript string positions). If the student's text has changed since, find the passage by `quote`, using `prefix` and `suffix` to tell identical passages apart.
+
+### Order of checking
+- With a `competency_order`, the rules are checked in steps. A rule with several competencies belongs to the earliest of their steps. Competencies left out of the order, and rules without competencies, come in one last step.
+- While any rule of a step is `PARTIALLY_FULFILLED` or `NOT_FULFILLED`, the rules of the later steps aren't checked and stay `NOT_CHECKED`. Once all of them are fulfilled, the next step is checked too, in the same check.
+- Every check starts from the first step again, so breaking an earlier rule brings the student back to it.
+- A rule the AI couldn't assess doesn't hold the later steps back.
+- Without a `competency_order`, every rule is checked at once.
+- Each step that gets checked makes the check longer, so two or three are best.
 
 ### `GET /students/me/assignments/current/interactive`
 ```json
@@ -1816,7 +1840,7 @@ The rules in the workspace and in a check have this shape:
 ```json
 {
   "server_time": "2026-10-05T10:00:00Z",
-  "assignment": { "id": 12, "name": "Introduction", "description": "...", "course": { "id": 2, "name": "Academic Writing" }, "start_date": "...", "end_date": "...", "min_words": 500, "max_words": 900, "builds_on_previous": false },
+  "assignment": { "id": 12, "name": "Introduction", "description": "...", "course": { "id": 2, "name": "Academic Writing" }, "start_date": "...", "end_date": "...", "min_words": 500, "max_words": 900, "builds_on_previous": false, "initial_text": "<the editor's own format>", "competency_order": [["CON", "ORG"], ["GRM"]] },
   "draft": {
     "content": "<the editor's own format>",
     "text": "Plain text of what was typed.",
@@ -1833,7 +1857,7 @@ The rules in the workspace and in a check have this shape:
   "rule_groups": [ { "id": 5, "name": "Chapter rules", "rules": [ "see Rules and their states" ] } ]
 }
 ```
-- `draft` and `last_check` are `null` if there is nothing yet. `content` and `text` are what the FE last sent.
+- `draft` and `last_check` are `null` if there is nothing yet. `content` and `text` are what the FE last sent. While `draft` is `null`, the FE shows `assignment.initial_text`, if there is one.
 - `rule_groups` are the assignment's rules as they are now, with the results of the last **completed** check. Rules it didn't cover are `NOT_CHECKED`.
 - `pending_check_id` is set while a check is running (e.g. after a page refresh); poll that check.
 - `context` is `null` unless the assignment `builds_on_previous`. `source` is the earlier text the AI will use: `EVALUATIVE_SUBMISSION`, `UPLOADED_VERSION`, or `null` if there is none. `update_reminder: true` means the instructor has graded the earlier submission and no version was uploaded since; the FE can remind the student to upload one. Nothing is blocked.
@@ -1865,11 +1889,11 @@ The rules in the workspace and in a check have this shape:
 { "id": 42, "status": "PENDING" }
 ```
 - `202 Accepted`: the check runs in the background. Poll `GET .../interactive-checks/{id}` (every few seconds) until `status` is `COMPLETED` or `FAILED`. The text is saved as the draft too.
-- `200 OK` with the **previous** check's `id` if the text, the rules and the earlier-chapters context are all unchanged since the last completed check. The AI isn't called.
+- `200 OK` with the **previous** check's `id` if the text, the rules, their steps and the earlier-chapters context are all unchanged since the last completed check. The AI isn't called.
 - The number of checks isn't limited, but only one can run at a time: `409 CHECK_IN_PROGRESS` with `data.check_id` (`data` may be `null`).
 - `400 TEXT_EMPTY`; `400 WORD_LIMIT_EXCEEDED` with `data: { "word_count", "max_words" }`; `409 ASSIGNMENT_HAS_NO_RULES`; `409 ASSIGNMENT_NOT_OPEN`.
 - A check that is still `PENDING` after 15 minutes (e.g. the server restarted) becomes `FAILED`.
-- The AI gets one call per rule group, in parallel. It checks the text against every rule it can; for a text shorter than `min_words` (a part of the chapter), rules about the whole chapter stay `NOT_CHECKED`.
+- The AI gets one call per rule group, in parallel. It checks the text against every rule it can; for a text shorter than `min_words` (a part of the chapter), rules about the whole chapter stay `NOT_CHECKED`. With a `competency_order`, that's repeated for each step that gets checked.
 
 ### `GET /assignments/{assignment_id}/interactive-checks`
 ```json

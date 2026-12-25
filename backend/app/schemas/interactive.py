@@ -1,5 +1,6 @@
 from pydantic import BaseModel, Field, field_validator
 
+from .competency import Competencies, CompetencyOrder
 from .student_pages import CurrentCourseResponse, StudentPageCourseResponse, UtcDatetime
 
 MAX_TEXT_LENGTH = 400_000
@@ -46,6 +47,7 @@ class RuleResponse(BaseModel):
     name: str
     user_description: str | None
     generated_description: str | None
+    competencies: Competencies = []
 
 
 class RuleGroupResponse(BaseModel):
@@ -105,6 +107,8 @@ class WorkspaceAssignmentResponse(BaseModel):
     min_words: int | None
     max_words: int | None
     builds_on_previous: bool
+    initial_text: str | None
+    competency_order: CompetencyOrder
 
 
 class DraftResponse(BaseModel):

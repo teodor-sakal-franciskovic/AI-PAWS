@@ -80,11 +80,25 @@ def _check_removable(db: Session, course: Course, data: CourseUpdate) -> None:
         )
 
 
+def _points_percentages(db: Session, assignments: list) -> list[float | None]:
+    """Interactive assignments carry no points, so they don't take a share either."""
+    interactive_mode_id = (
+        db.query(SubmissionMode.id)
+        .filter(SubmissionMode.name == "Interactive mode")
+        .scalar()
+    )
+    with_points = [a for a in assignments if a.submission_mode_id != interactive_mode_id]
+    return [
+        assignment.percentage_of_points_in_course or 100.0 / len(with_points)
+        if assignment.submission_mode_id != interactive_mode_id
+        else None
+        for assignment in assignments
+    ]
+
+
 def create_and_populate_course(db: Session, data: CourseCreate, user_id: int) -> Course:
     _validate_rule_group_links(db, data.assignments)
     _validate_language_ids(db, data.feedback_language_id, data.submission_language_ids)
-
-    default_percentage = 100.0 / len(data.assignments) if data.assignments else None
 
     course = Course(
         name=data.name,
@@ -104,10 +118,9 @@ def create_and_populate_course(db: Session, data: CourseCreate, user_id: int) ->
     for instructor_id in data.instructor_ids:
         db.add(CourseInstructor(course_id=course.id, instructor_id=instructor_id))
 
-    for assignment_data in data.assignments:
-        percentage = (
-            assignment_data.percentage_of_points_in_course or default_percentage
-        )
+    for assignment_data, percentage in zip(
+        data.assignments, _points_percentages(db, data.assignments)
+    ):
         assignment = Assignment(
             name=assignment_data.name,
             description=assignment_data.description,
@@ -118,6 +131,8 @@ def create_and_populate_course(db: Session, data: CourseCreate, user_id: int) ->
             min_words=assignment_data.min_words,
             max_words=assignment_data.max_words,
             builds_on_previous=assignment_data.builds_on_previous,
+            initial_text=assignment_data.initial_text,
+            competency_order=assignment_data.competency_order,
             course_id=course.id,
         )
         db.add(assignment)
@@ -217,16 +232,13 @@ def update_course(
     existing_assignment_map = {a.id: a for a in existing_assignments}
     incoming_assignment_ids = {a.id for a in data.assignments if a.id is not None}
 
-    default_percentage = 100.0 / len(data.assignments) if data.assignments else None
-
     for assignment in existing_assignments:
         if assignment.id not in incoming_assignment_ids:
             _delete_assignment(db, assignment)
 
-    for assignment_data in data.assignments:
-        percentage = (
-            assignment_data.percentage_of_points_in_course or default_percentage
-        )
+    for assignment_data, percentage in zip(
+        data.assignments, _points_percentages(db, data.assignments)
+    ):
 
         if assignment_data.id and assignment_data.id in existing_assignment_map:
             assignment = existing_assignment_map[assignment_data.id]
@@ -239,6 +251,8 @@ def update_course(
             assignment.min_words = assignment_data.min_words
             assignment.max_words = assignment_data.max_words
             assignment.builds_on_previous = assignment_data.builds_on_previous
+            assignment.initial_text = assignment_data.initial_text
+            assignment.competency_order = assignment_data.competency_order
         else:
             assignment = Assignment(
                 name=assignment_data.name,
@@ -250,6 +264,8 @@ def update_course(
                 min_words=assignment_data.min_words,
                 max_words=assignment_data.max_words,
                 builds_on_previous=assignment_data.builds_on_previous,
+                initial_text=assignment_data.initial_text,
+                competency_order=assignment_data.competency_order,
                 course_id=course.id,
             )
             db.add(assignment)
@@ -427,6 +443,7 @@ def retrieve_course_detail(db: Session, course_id: int) -> dict | None:
                             "user_description": r.user_description,
                             "generated_description": r.generated_description,
                             "include_in_prompt": r.include_in_prompt,
+                            "competencies": r.competencies,
                         }
                         for r in rules
                     ],
@@ -446,6 +463,8 @@ def retrieve_course_detail(db: Session, course_id: int) -> dict | None:
                 "min_words": assignment.min_words,
                 "max_words": assignment.max_words,
                 "builds_on_previous": assignment.builds_on_previous,
+                "initial_text": assignment.initial_text,
+                "competency_order": assignment.competency_order,
                 "rule_groups": rule_groups,
             }
         )

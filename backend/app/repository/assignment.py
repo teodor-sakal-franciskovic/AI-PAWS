@@ -66,6 +66,7 @@ def retrieve_assignment_rules(db: Session, assignment_id: int):
             Rule.user_description,
             Rule.generated_description,
             Rule.include_in_prompt,
+            Rule.competencies,
         )
         .join(AssignmentRuleGroup, AssignmentRuleGroup.rule_group_id == RuleGroup.id)
         .join(Rule, Rule.rule_group_id == RuleGroup.id)

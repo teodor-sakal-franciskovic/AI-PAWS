@@ -143,6 +143,7 @@ def _rule_groups(rules: list, percentages, max_points) -> list[dict]:
                         "include_in_prompt": bool(rule.include_in_prompt),
                         "description": rule.rule_description,
                         "generated_description": rule.rule_generated_description,
+                        "competencies": rule.competencies,
                         "evaluation": {
                             "ai_suggestion": {
                                 "feedback_text": rule.feedback_text,

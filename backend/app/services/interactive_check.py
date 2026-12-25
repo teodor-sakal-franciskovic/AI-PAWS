@@ -26,8 +26,30 @@ NOT_CHECKED_TEXTS = {
     "FRAGMENT": "Pravilo nije pregledano jer tekst još nije dovoljno dug.",
     "NO_PREVIOUS_TEXT": "Pravilo nije pregledano jer nema teksta prethodnih poglavlja.",
 }
+DEFERRED_TEXT = (
+    "Pravilo još nije pregledano jer prvo treba ispraviti pravila iz prethodnog koraka."
+)
 STATES = {2: "FULFILLED", 1: "PARTIALLY_FULFILLED", 0: "NOT_FULFILLED"}
 CONTEXT_CHARACTERS = 20
+
+
+def rule_steps(rule_groups: list[dict], order: list[list[str]]) -> dict[int, int]:
+    """In which step each rule is checked: that of its earliest competency, or the
+    last one if the order has none of them. Steps without rules don't count."""
+    positions = {
+        rule["id"]: next(
+            (
+                position
+                for position, step in enumerate(order)
+                if not set(step).isdisjoint(rule.get("competencies") or [])
+            ),
+            len(order),
+        )
+        for group in rule_groups
+        for rule in group["rules"]
+    }
+    used = sorted(set(positions.values()))
+    return {rule_id: used.index(position) for rule_id, position in positions.items()}
 
 
 def _utf16_length(text: str) -> int:
@@ -169,32 +191,41 @@ def evaluate_check(db: Session, llm, check: InteractiveCheck) -> None:
         or DEFAULT_FEEDBACK_LANGUAGE
     )
 
-    rules_by_group: dict[int, list] = {}
-    for rule in rules:
-        rules_by_group.setdefault(rule.rule_group_id, []).append(rule)
-    calls = [
-        (
-            sorted(rule.rule_id for rule in group_rules),
-            generate_interactive_check_prompt(
-                template,
-                assignment.name,
-                assignment.description,
-                ai_rules,
-                previous_text,
-                check.text,
-                partial,
-                group_rules,
-            ),
-        )
-        for group_rules in rules_by_group.values()
-    ]
+    def check_rules(step_rules: list) -> list:
+        rules_by_group: dict[int, list] = {}
+        for rule in step_rules:
+            rules_by_group.setdefault(rule.rule_group_id, []).append(rule)
+        calls = [
+            (
+                sorted(rule.rule_id for rule in group_rules),
+                generate_interactive_check_prompt(
+                    template,
+                    assignment.name,
+                    assignment.description,
+                    ai_rules,
+                    previous_text,
+                    check.text,
+                    partial,
+                    group_rules,
+                ),
+            )
+            for group_rules in rules_by_group.values()
+        ]
+        logger.info(f"Checking {len(step_rules)} rules in {len(calls)} LLM calls...")
+        return _call_per_group(llm, system_prompt, calls, partial, bool(previous_text))
+
+    steps = rule_steps(check.rule_groups, check.competency_order)
     results = {}
-    if calls:
-        logger.info(f"Checking {len(rules)} rules in {len(calls)} LLM calls...")
-        for result in _call_per_group(
-            llm, system_prompt, calls, partial, bool(previous_text)
-        ):
-            results[result.rule_id] = result
+    deferred_ids = set()
+    # A step waits until every rule of the steps before it is fulfilled.
+    for step in sorted({steps[rule.rule_id] for rule in rules}):
+        if any(result.grade in (0, 1) for result in results.values()):
+            deferred_ids = {
+                rule.rule_id for rule in rules if rule.rule_id not in results
+            }
+            break
+        step_rules = [rule for rule in rules if steps[rule.rule_id] == step]
+        results.update((result.rule_id, result) for result in check_rules(step_rules))
 
     # Compiling above may have generated descriptions the snapshot doesn't have yet.
     generated = {
@@ -213,6 +244,7 @@ def evaluate_check(db: Session, llm, check: InteractiveCheck) -> None:
                     },
                     results.get(rule["id"]),
                     check.text,
+                    rule["id"] in deferred_ids,
                 )
                 for rule in group["rules"]
             ],
@@ -222,7 +254,9 @@ def evaluate_check(db: Session, llm, check: InteractiveCheck) -> None:
     check.status = CheckStatus.COMPLETED.value
 
 
-def _checked_rule(rule: dict, result, text: str) -> dict:
+def _checked_rule(rule: dict, result, text: str, deferred: bool) -> dict:
+    if deferred:
+        return {**rule, "explanation": DEFERRED_TEXT}
     if result is None:
         return rule
     if result.not_assessable:
