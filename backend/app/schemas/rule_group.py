@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel
 
 from .audit import AuditResponse
@@ -38,6 +40,8 @@ class RuleGroupCourseResponse(BaseModel):
 
     id: int
     name: str
+    start_date: datetime
+    end_date: datetime
     audit: AuditResponse
 
     class Config:

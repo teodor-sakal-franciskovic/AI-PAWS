@@ -885,7 +885,7 @@ data part is None, only the message gets returned.
       "description": "Opis zadatka.",
       "start_date": "2026-08-03T00:00:00",
       "end_date": "2026-08-07T00:00:00",
-      "submission_mode_id": 1,
+      "submission_mode_id": 2,
       "percentage_of_points_in_course": 80,
       "min_words": 500,
       "max_words": 900,
@@ -1285,6 +1285,8 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
       {
         "id": 1,
         "name": "Web Programming",
+        "start_date": "2026-02-16T00:00:00",
+        "end_date": "2026-06-30T23:59:59",
         "audit": {
           "created_at": "2026-08-19T10:42:15Z",
           "created_by": { "id": 4, "name": "Ulrich", "surname": "Pantic" },
@@ -1804,6 +1806,7 @@ The rules in the workspace and in a check have this shape:
   "name": "Terminology",
   "user_description": "Use one term for one concept.",
   "generated_description": "Each concept is named by the same term throughout the chapter.",
+  "competencies": ["VOC"],
   "state": "PARTIALLY_FULFILLED",
   "explanation": "...",
   "anchors": [
@@ -1845,7 +1848,7 @@ The rules in the workspace and in a check have this shape:
       "submission_mode_name": "Interactive mode",
       "last_edited_at": "2026-10-04T18:20:11Z",
       "rule_groups": [
-        { "id": 5, "name": "Chapter rules", "rules": [ { "id": 3, "name": "Terminology", "user_description": "...", "generated_description": "..." } ] }
+        { "id": 5, "name": "Chapter rules", "rules": [ { "id": 3, "name": "Terminology", "user_description": "...", "generated_description": "...", "competencies": ["VOC"] } ] }
       ]
     }
   ]
