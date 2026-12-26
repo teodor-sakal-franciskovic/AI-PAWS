@@ -21,11 +21,13 @@ router = APIRouter(
 @router.get("/{submission_id}/file")
 def download_submission_file_endpoint(
     submission_id: int,
-    role: Annotated[Role, Depends(require_role("Instructor"))],
+    role: Annotated[Role, Depends(require_role())],
     current_user: Annotated[User, Depends(get_current_active_user)],
     db: Session = Depends(get_db),
 ):
-    file_bytes, file_name = get_submission_file(db, submission_id, current_user.id)
+    file_bytes, file_name = get_submission_file(
+        db, submission_id, current_user.id, role.name
+    )
     return Response(
         content=file_bytes,
         media_type=PDF_MIME_TYPE,

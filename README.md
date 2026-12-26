@@ -1593,6 +1593,7 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
 | GET    | `/search?email=&name=&surname=&faculty=&index=`            | Filterable search over registered students. Returns the full matching list, unpaginated (by design — the FE table handles filtering/sorting/pagination client-side)           | "Find my students" screen when building a group — filter by faculty/index/etc. before adding to a group            |
 | GET    | `/me/dashboard`            | The logged-in student's overview: evaluative and interactive assignments, running courses with counts           | Student home page            |
 | GET    | `/me/assignments/current/evaluative`            | The logged-in student's evaluative assignments with rules, status and grades           | "Current assignments", "Evaluative assignments" tab            |
+| GET    | `/me/assignments/ended/evaluative`            | The same for the student's courses that have ended           | "Ended assignments", "Evaluative assignments" tab            |
 
 ### Body Examples
 #### `POST /batch`
@@ -1754,7 +1755,7 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
 - `401` `UNAUTHORIZED`, `403` `STUDENT_DASHBOARD_FORBIDDEN` (not a student), `500` `STUDENT_DASHBOARD_ERROR`, `503` `SERVICE_UNAVAILABLE`.
 
 #### `GET /me/assignments/current/evaluative`
-- `data` is `{ "server_time", "fulfillment_scale", "assignments" }`. `fulfillment_scale` is the same as on the instructor's evaluation page.
+- `data` is `{ "server_time", "fulfillment_scale", "courses", "assignments" }`. `fulfillment_scale` is the same as on the instructor's evaluation page.
 - **Current** means all evaluative assignments in running courses (course `start_date` ≤ now ≤ `end_date`): upcoming, open and past deadline. One flat `assignments` array, ordered by deadline.
 - The backend doesn't group assignments or compute a deadline category. The frontend derives it from the assignment's `start_date`, `end_date` and `server_time`.
 - Each assignment: `id`, `name`, `description` (the assignment's description, or `null`), `course`, `start_date`, `end_date`, `max_points`, `min_words`, `max_words`, `submission_mode_name`, `status`, `submission`. `status` follows the table under `GET /assignments/active`, based on the latest upload, so an upcoming assignment with no upload is `NOT_SUBMITTED`.
@@ -1768,11 +1769,40 @@ Content-Disposition: attachment; filename="course-12-points.xlsx"
   "instructor_name": "Teodor Sakal Francišković"
 }
 ```
-- Unless `GRADED`: `rule_groups` (current setup) is on the **assignment**, and `submission` is `{}` if nothing was uploaded, otherwise `id`, `submitted_at`, and `achieved_points`, `achieved_points_percentage`, `graded_by` all `null`.
-- When `GRADED`: the assignment has no `rule_groups`. `submission` has `id`, `submitted_at`, `achieved_points`, `achieved_points_percentage` (0–1), `graded_by`, and `rule_groups` with the rules that were graded.
+- Unless `GRADED`: `rule_groups` (current setup) is on the **assignment**, and `submission` is `{}` if nothing was uploaded, otherwise `id`, `submitted_at`, `file`, and `achieved_points`, `achieved_points_percentage`, `graded_by` all `null`.
+- When `GRADED`: the assignment has no `rule_groups`. `submission` has `id`, `submitted_at`, `file`, `achieved_points`, `achieved_points_percentage` (0–1), `graded_by`, and `rule_groups` with the rules that were graded.
+- `submission.file`: `{ "name", "mime_type", "download_url" }`, as on the instructor's evaluation page, or `null` if no file was stored. The student downloads it from `GET /submissions/{submission_id}/file`.
+- `courses`: one element for each course that has an assignment in `assignments`, with the student's points on it:
+```json
+"courses": [
+  {
+    "id": 13,
+    "name": "Academic Writing",
+    "start_date": "2026-09-30T00:00:00Z",
+    "end_date": "2027-02-21T23:59:00Z",
+    "instructor_name": "Petar Petrovic",
+    "points": {
+      "max_points": 70,
+      "achieved_points": 20,
+      "graded_max_points": 40,
+      "awaiting_grade_max_points": 30,
+      "not_submitted_max_points": 0
+    }
+  }
+]
+```
+  - `max_points`: all evaluative assignments of the course, also those not submitted or not started. It isn't the course's `max_amount_of_points`, and it isn't `course.max_points` from `GET /assignments/active`, which counts only submitted papers.
+  - Each assignment's `max_points` is in exactly one of the other three, by its `status`: `graded_max_points` (`GRADED`), `awaiting_grade_max_points` (`PENDING`, `IN_GRADING`, `NOT_GRADED`) or `not_submitted_max_points` (`NOT_SUBMITTED`, `FAILED`). `achieved_points` covers the `GRADED` ones, and is `0` if there are none.
+  - Unrounded points are added up and each total is then rounded to 2 decimals, so the three may differ from `max_points` by 0.01.
+  - If any of the course's evaluative assignments has `max_points: null`, all five are `null`.
 - Rule group: `id`, `name`, `percentage_of_points_in_assignment`, `max_points`, `rules`; graded ones add `achieved_points`. Rule: `id`, `name`, `user_description`, `generated_description` (the more precise version of it, `null` until generated), `max_points` (the group's points split equally); graded ones add `achieved_points`, `fulfillment_value`, `feedback_text`.
 - Points are rounded to 2 decimals, so rules may differ from their group's total by 0.01. All `max_points` are `null` if the course or assignment has no points set.
 - `401` `UNAUTHORIZED` (missing/invalid token), `403` `FORBIDDEN` (not a student), `500` `INTERNAL_SERVER_ERROR`, `503` `SERVICE_UNAVAILABLE`.
+#### `GET /me/assignments/ended/evaluative`
+- Same shape as `GET /me/assignments/current/evaluative`, for courses that have ended (course `end_date` < now). A course is never in both, and moving its `end_date` to the future brings it back to the current ones. Whether the student's group is still valid doesn't matter. Deleted courses are left out.
+- Ordered by the course's `end_date`, then the assignment's `end_date` (both newest first), then `id`.
+- `status` and `submission` are based on the latest **processed** upload, so a later failed one doesn't hide it. `FAILED` or `PENDING` is returned only if no upload was processed. `IN_GRADING` never appears here.
+- With no ended courses, `courses` and `assignments` are empty.
 
 ## Interactive mode
 
@@ -1782,6 +1812,7 @@ Endpoints of the interactive mode, for students only. The student writes in an e
 | Method | Path | Description | FE Usage |
 |--------|------|-------------|----------|
 | GET    | `/students/me/assignments/current/interactive` | All interactive assignments of the student's running courses | "Current assignments", "Interactive assignments" tab |
+| GET    | `/students/me/assignments/ended/interactive` | The same for the student's courses that have ended | "Ended assignments", "Interactive assignments" tab |
 | GET    | `/assignments/{assignment_id}/interactive` | Everything the writing page needs | Opening the writing page, and after a check finishes |
 | PUT    | `/assignments/{assignment_id}/draft` | Saves what the student has typed | Autosave while typing |
 | POST   | `/assignments/{assignment_id}/interactive-checks` | Starts an AI check of the text | The "check" button |
@@ -1794,7 +1825,7 @@ Endpoints of the interactive mode, for students only. The student writes in an e
 
 ### Rules for all of them
 - Only students (`403 FORBIDDEN` otherwise). Every `/assignments/{assignment_id}/...` endpoint returns `404 ASSIGNMENT_NOT_FOUND` if the assignment doesn't exist, isn't interactive, or its course was deleted, and `403 ASSIGNMENT_ACCESS_DENIED` if the student isn't enrolled in the course.
-- Saving a draft, starting a check and uploading a version work only while the assignment is open (`start_date` to `end_date`), otherwise `409 ASSIGNMENT_NOT_OPEN`. Reading, including the history, works afterwards too.
+- Saving a draft, starting a check and uploading a version work only while the assignment is open (`start_date` to `end_date`) and its course hasn't ended, otherwise `409 ASSIGNMENT_NOT_OPEN`. Reading, including the history, works afterwards too, also after the course has ended and the student's group is no longer valid.
 - **Word count:** a word is anything between whitespace that contains a letter or a digit. The FE should count the same way: `text.split(/\s+/).filter(t => /[\p{L}\p{N}]/u.test(t)).length`.
 - **Word limits:** interactive mode has no minimum. Above the assignment's `max_words` the student can still type and the draft is still saved, but a check is rejected (the FE should disable the button).
 
@@ -1847,6 +1878,14 @@ The rules in the workspace and in a check have this shape:
       "builds_on_previous": false,
       "submission_mode_name": "Interactive mode",
       "last_edited_at": "2026-10-04T18:20:11Z",
+      "word_count": 620,
+      "checks_count": 4,
+      "last_check": {
+        "id": 42,
+        "check_number": 4,
+        "created_at": "2026-10-04T18:00:00Z",
+        "summary": { "fulfilled": 6, "partially_fulfilled": 2, "not_fulfilled": 1, "not_checked": 0 }
+      },
       "rule_groups": [
         { "id": 5, "name": "Chapter rules", "rules": [ { "id": 3, "name": "Terminology", "user_description": "...", "generated_description": "...", "competencies": ["VOC"] } ] }
       ]
@@ -1855,6 +1894,10 @@ The rules in the workspace and in a check have this shape:
 }
 ```
 - All interactive assignments of running courses (upcoming, open and past), without status, points or uploads. `last_edited_at` is when the draft was last saved, or `null`.
+- `word_count`: words in the saved draft, or `null` without one. `checks_count`: the number of `COMPLETED` checks. `last_check`: the last `COMPLETED` one, or `null`; its `check_number` and `summary` are the same as in the history of checks, where failed checks are numbered too.
+
+### `GET /students/me/assignments/ended/interactive`
+- Same shape as `GET /students/me/assignments/current/interactive`, for courses that have ended (course `end_date` < now). Which courses and in what order: as in `GET /students/me/assignments/ended/evaluative`.
 
 ### `GET /assignments/{assignment_id}/interactive`
 ```json
@@ -1973,7 +2016,7 @@ The rules in the workspace and in a check have this shape:
 The PDF file itself (Content-Type: application/pdf), with Content-Disposition: attachment and the file name. Not wrapped in the { "message", "data" } object.
 ```
 - Needs the login token like every other endpoint, so the FE has to download it with an authenticated request (e.g. `fetch` → blob) instead of a plain link. The file name to show is `submission.file.name` from the evaluation endpoint.
-- Same access rule as the evaluation page: only the instructor the student is assigned to on that course.
+- Access: the student who submitted the paper, and the instructor that student is assigned to on that course.
 - `404 Not Found`, code `SUBMISSION_NOT_FOUND`, if the submission doesn't exist or its course was deleted.
 - `404 Not Found`, code `SUBMISSION_FILE_NOT_FOUND`, if the submission has no stored file.
-- `403 Forbidden`, code `SUBMISSION_ACCESS_DENIED`, if the student isn't assigned to the logged-in instructor on that course.
+- `403 Forbidden`, code `SUBMISSION_ACCESS_DENIED`, if it's another student's paper, or the student isn't assigned to the logged-in instructor on that course.

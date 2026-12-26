@@ -55,6 +55,19 @@ def retrieve_submissions_for_student(
     )
 
 
+def retrieve_submission_ids_with_file(
+    db: Session, student_id: int, assignment_ids: list[int]
+) -> set[int]:
+    if not assignment_ids:
+        return set()
+    rows = db.query(Submission.id).filter(
+        Submission.user_id == student_id,
+        Submission.assignment_id.in_(assignment_ids),
+        Submission.file_bytes.isnot(None),
+    )
+    return {row[0] for row in rows}
+
+
 def retrieve_assigned_instructors(db: Session, student_id: int) -> dict[int, User]:
     """The student's instructor on each course that has one assigned."""
     rows = (

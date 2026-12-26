@@ -56,6 +56,20 @@ class RuleGroupResponse(BaseModel):
     rules: list[RuleResponse]
 
 
+class CheckSummaryResponse(BaseModel):
+    fulfilled: int
+    partially_fulfilled: int
+    not_fulfilled: int
+    not_checked: int
+
+
+class LastCheckSummaryResponse(BaseModel):
+    id: int
+    check_number: int
+    created_at: UtcDatetime
+    summary: CheckSummaryResponse
+
+
 class InteractiveAssignmentResponse(BaseModel):
     id: int
     name: str
@@ -68,6 +82,9 @@ class InteractiveAssignmentResponse(BaseModel):
     builds_on_previous: bool
     submission_mode_name: str
     last_edited_at: UtcDatetime | None
+    word_count: int | None
+    checks_count: int
+    last_check: LastCheckSummaryResponse | None
     rule_groups: list[RuleGroupResponse]
 
 
@@ -169,13 +186,6 @@ class CheckResponse(BaseModel):
     word_count: int
     context: ContextSourceResponse | None
     rule_groups: list[CheckedRuleGroupResponse]
-
-
-class CheckSummaryResponse(BaseModel):
-    fulfilled: int
-    partially_fulfilled: int
-    not_fulfilled: int
-    not_checked: int
 
 
 class CheckHistoryItemResponse(BaseModel):

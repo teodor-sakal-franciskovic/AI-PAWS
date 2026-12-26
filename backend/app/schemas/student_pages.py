@@ -5,7 +5,11 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel
 
-from .evaluation import FulfillmentScaleItemResponse, GradedByResponse
+from .evaluation import (
+    FulfillmentScaleItemResponse,
+    GradedByResponse,
+    SubmissionFileResponse,
+)
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -116,6 +120,7 @@ class CurrentSubmissionResponse(BaseModel):
 
     id: int | None = None
     submitted_at: UtcDatetime | None = None
+    file: SubmissionFileResponse | None = None
     achieved_points: float | None = None
     achieved_points_percentage: float | None = None
     graded_by: GradedByResponse | None = None
@@ -126,6 +131,18 @@ class CurrentCourseResponse(StudentPageCourseResponse):
     start_date: UtcDatetime
     end_date: UtcDatetime
     instructor_name: str | None
+
+
+class StudentCoursePointsResponse(BaseModel):
+    max_points: float | None
+    achieved_points: float | None
+    graded_max_points: float | None
+    awaiting_grade_max_points: float | None
+    not_submitted_max_points: float | None
+
+
+class EvaluativeCourseResponse(CurrentCourseResponse):
+    points: StudentCoursePointsResponse
 
 
 class CurrentEvaluativeAssignmentResponse(BaseModel):
@@ -144,7 +161,8 @@ class CurrentEvaluativeAssignmentResponse(BaseModel):
     submission: CurrentSubmissionResponse
 
 
-class CurrentEvaluativeAssignmentsResponse(BaseModel):
+class EvaluativeAssignmentsResponse(BaseModel):
     server_time: UtcDatetime
     fulfillment_scale: list[FulfillmentScaleItemResponse]
+    courses: list[EvaluativeCourseResponse]
     assignments: list[CurrentEvaluativeAssignmentResponse]

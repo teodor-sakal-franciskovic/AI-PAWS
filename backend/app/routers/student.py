@@ -17,7 +17,7 @@ from ..models.user import User
 from ..schemas.response import GenericResponse
 from ..schemas.student import StudentBatchRegisterRequest, StudentBatchRegisterResponse
 from ..schemas.student_pages import (
-    CurrentEvaluativeAssignmentsResponse,
+    EvaluativeAssignmentsResponse,
     StudentDashboardResponse,
 )
 from ..services.student import (
@@ -26,7 +26,7 @@ from ..services.student import (
     send_batch_registration_emails,
 )
 from ..services.student_pages import (
-    get_current_evaluative_assignments,
+    get_evaluative_assignments,
     get_student_dashboard,
 )
 from ..utils.logger import logger
@@ -117,14 +117,11 @@ def retrieve_my_dashboard_endpoint(
     )
 
 
-@router.get("/me/assignments/current/evaluative", response_model=GenericResponse)
-def retrieve_my_current_evaluative_assignments_endpoint(
-    role: Annotated[Role, Depends(require_role("Student"))],
-    current_user: Annotated[User, Depends(get_current_active_user)],
-    db: Session = Depends(get_db),
-):
-    result = CurrentEvaluativeAssignmentsResponse.model_validate(
-        get_current_evaluative_assignments(db, current_user.id)
+def _evaluative_assignments_response(
+    db: Session, student_id: int, ended: bool
+) -> JSONResponse:
+    result = EvaluativeAssignmentsResponse.model_validate(
+        get_evaluative_assignments(db, student_id, ended)
     )
     return JSONResponse(
         status_code=200,
@@ -133,3 +130,21 @@ def retrieve_my_current_evaluative_assignments_endpoint(
             data=result.model_dump(mode="json", exclude_unset=True),
         ).model_dump(),
     )
+
+
+@router.get("/me/assignments/current/evaluative", response_model=GenericResponse)
+def retrieve_my_current_evaluative_assignments_endpoint(
+    role: Annotated[Role, Depends(require_role("Student"))],
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    db: Session = Depends(get_db),
+):
+    return _evaluative_assignments_response(db, current_user.id, ended=False)
+
+
+@router.get("/me/assignments/ended/evaluative", response_model=GenericResponse)
+def retrieve_my_ended_evaluative_assignments_endpoint(
+    role: Annotated[Role, Depends(require_role("Student"))],
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    db: Session = Depends(get_db),
+):
+    return _evaluative_assignments_response(db, current_user.id, ended=True)

@@ -25,10 +25,11 @@ from ..repository.interactive import (
     count_checks_up_to,
     retrieve_check,
     retrieve_checks,
+    retrieve_checks_for_assignments,
     retrieve_context_version,
     retrieve_context_versions,
     retrieve_draft,
-    retrieve_draft_times,
+    retrieve_drafts,
     retrieve_latest_check,
     retrieve_latest_context_submission,
     retrieve_latest_context_version,
@@ -36,14 +37,13 @@ from ..repository.interactive import (
 from ..repository.student_pages import (
     retrieve_assigned_instructors,
     retrieve_assignments_for_courses,
-    retrieve_enrolled_courses,
     retrieve_submission_mode_names,
 )
 from ..schemas.interactive import DraftRequest
 from ..utils.words import check_pdf_word_limits, count_words
 from .chapter import extract_pdf
 from .interactive_check import rule_steps
-from .student_pages import _full_name, _is_running, _now
+from .student_pages import _full_name, _latest_course_first, _now, _student_courses
 from .submission import PDF_CONTENT_TYPE
 
 INTERACTIVE_MODE = "Interactive mode"
@@ -88,8 +88,9 @@ def _require_assignment(
     return assignment, course
 
 
-def _require_open(assignment: Assignment) -> None:
-    if not assignment.start_date <= _now() <= assignment.end_date:
+def _require_open(assignment: Assignment, course: Course) -> None:
+    now = _now()
+    if not assignment.start_date <= now <= min(assignment.end_date, course.end_date):
         raise ApiError(409, "ASSIGNMENT_NOT_OPEN", "The assignment isn't open.")
 
 
@@ -259,7 +260,7 @@ def create_context_version(
     content_type: str | None,
 ) -> dict:
     assignment, course = _require_assignment(db, assignment_id, student_id)
-    _require_open(assignment)
+    _require_open(assignment, course)
     if not assignment.builds_on_previous:
         raise ApiError(
             409,
@@ -320,21 +321,42 @@ def get_context_version_file(
 # --- assignments and the writing page
 
 
-def get_current_interactive_assignments(db: Session, student_id: int) -> dict:
-    """All interactive assignments of the student's running courses."""
-    now = _now()
-    courses = {
-        course.id: course
-        for course in retrieve_enrolled_courses(db, student_id)
-        if _is_running(course, now)
+def _last_check_fields(checks: list[InteractiveCheck]) -> dict:
+    completed = [
+        (number, check)
+        for number, check in enumerate(checks, start=1)
+        if check.status == CheckStatus.COMPLETED.value
+    ]
+    number, last = completed[-1] if completed else (None, None)
+    return {
+        "checks_count": len(completed),
+        "last_check": {
+            "id": last.id,
+            "check_number": number,
+            "created_at": last.created_at,
+            "summary": _summary(last.rule_groups),
+        }
+        if last
+        else None,
     }
+
+
+def get_interactive_assignments(db: Session, student_id: int, ended: bool) -> dict:
+    """All interactive assignments of the student's running courses, or of those
+    that have ended."""
+    now = _now()
+    courses = _student_courses(db, student_id, now, ended)
     interactive_mode_id = _mode_id(db, INTERACTIVE_MODE)
     assignments = [
         assignment
         for assignment in retrieve_assignments_for_courses(db, list(courses))
         if assignment.submission_mode_id == interactive_mode_id
     ]
-    edited = retrieve_draft_times(db, student_id, [a.id for a in assignments])
+    if ended:
+        assignments = _latest_course_first(assignments, courses)
+    assignment_ids = [assignment.id for assignment in assignments]
+    drafts = retrieve_drafts(db, student_id, assignment_ids)
+    checks = retrieve_checks_for_assignments(db, student_id, assignment_ids)
     instructors = retrieve_assigned_instructors(db, student_id)
 
     return {
@@ -359,7 +381,13 @@ def get_current_interactive_assignments(db: Session, student_id: int) -> dict:
                 "max_words": assignment.max_words,
                 "builds_on_previous": assignment.builds_on_previous,
                 "submission_mode_name": INTERACTIVE_MODE,
-                "last_edited_at": edited.get(assignment.id),
+                "last_edited_at": drafts[assignment.id].updated_at
+                if assignment.id in drafts
+                else None,
+                "word_count": count_words(drafts[assignment.id].text)
+                if assignment.id in drafts
+                else None,
+                **_last_check_fields(checks.get(assignment.id, [])),
                 "rule_groups": _rule_groups(
                     retrieve_assignment_rules(db, assignment.id)
                 ),
@@ -456,8 +484,8 @@ def save_draft(
     db: Session, assignment_id: int, student_id: int, body: DraftRequest
 ) -> dict:
     """The word limit doesn't apply here, so that no typed text gets lost."""
-    assignment, _ = _require_assignment(db, assignment_id, student_id)
-    _require_open(assignment)
+    assignment, course = _require_assignment(db, assignment_id, student_id)
+    _require_open(assignment, course)
     if body.check_id is not None and not retrieve_check(
         db, student_id, assignment_id, body.check_id
     ):
@@ -486,8 +514,8 @@ def start_check(
     db: Session, assignment_id: int, student_id: int, content: str, text: str
 ) -> tuple[InteractiveCheck, bool]:
     """Returns the check and whether it is new (and still has to be run)."""
-    assignment, _ = _require_assignment(db, assignment_id, student_id)
-    _require_open(assignment)
+    assignment, course = _require_assignment(db, assignment_id, student_id)
+    _require_open(assignment, course)
 
     word_count = count_words(text)
     if not word_count:

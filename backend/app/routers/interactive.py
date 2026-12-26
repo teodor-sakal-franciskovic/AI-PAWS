@@ -31,7 +31,7 @@ from ..services.interactive import (
     get_check_history,
     get_context_version_file,
     get_context_versions,
-    get_current_interactive_assignments,
+    get_interactive_assignments,
     get_previous_paper_file,
     get_workspace,
     save_draft,
@@ -63,7 +63,18 @@ def current_interactive_assignments_endpoint(
 ):
     return _respond(
         InteractiveAssignmentsResponse,
-        get_current_interactive_assignments(db, current_user.id),
+        get_interactive_assignments(db, current_user.id, ended=False),
+        "Successfully retrieved interactive assignments.",
+    )
+
+
+@router.get("/students/me/assignments/ended/interactive", response_model=GenericResponse)
+def ended_interactive_assignments_endpoint(
+    role: Student, current_user: CurrentUser, db: Database
+):
+    return _respond(
+        InteractiveAssignmentsResponse,
+        get_interactive_assignments(db, current_user.id, ended=True),
         "Successfully retrieved interactive assignments.",
     )
 

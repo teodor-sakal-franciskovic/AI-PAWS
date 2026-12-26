@@ -1,4 +1,4 @@
-"""The student's dashboard and current evaluative assignments."""
+"""The student's dashboard and evaluative assignments."""
 
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -17,6 +17,7 @@ from ..repository.student_pages import (
     retrieve_assigned_instructors,
     retrieve_assignments_for_courses,
     retrieve_enrolled_courses,
+    retrieve_submission_ids_with_file,
     retrieve_submission_mode_names,
     retrieve_submissions_for_student,
 )
@@ -26,7 +27,7 @@ from ..repository.user import retrieve_by_id as retrieve_user_by_id
 from ..repository.user_course_points import retrieve_course_points
 from ..schemas.assignment import StudentAssignmentStatus
 from .assignment import _student_status
-from .evaluation import FULFILLMENT_SCALE
+from .evaluation import FULFILLMENT_SCALE, submission_file
 from .points import (
     MAX_RULE_GRADE,
     assignment_max_points,
@@ -37,6 +38,21 @@ from .points import (
 )
 
 EVALUATIVE_MODE = "Evaluative mode"
+COURSE_POINTS_FIELDS = (
+    "max_points",
+    "achieved_points",
+    "graded_max_points",
+    "awaiting_grade_max_points",
+    "not_submitted_max_points",
+)
+POINTS_FIELD_BY_STATUS = {
+    StudentAssignmentStatus.GRADED.value: "graded_max_points",
+    StudentAssignmentStatus.PENDING.value: "awaiting_grade_max_points",
+    StudentAssignmentStatus.IN_GRADING.value: "awaiting_grade_max_points",
+    StudentAssignmentStatus.NOT_GRADED.value: "awaiting_grade_max_points",
+    StudentAssignmentStatus.NOT_SUBMITTED.value: "not_submitted_max_points",
+    StudentAssignmentStatus.FAILED.value: "not_submitted_max_points",
+}
 SUCCESSFUL_STATUSES = {
     SubmissionStatus.PENDING.value,
     SubmissionStatus.COMPLETED.value,
@@ -50,6 +66,27 @@ def _now() -> datetime:
 
 def _is_running(course: Course, now: datetime) -> bool:
     return course.start_date <= now <= course.end_date
+
+
+def _student_courses(
+    db: Session, student_id: int, now: datetime, ended: bool
+) -> dict[int, Course]:
+    """The student's courses that are running now, or those that have ended."""
+    return {
+        course.id: course
+        for course in retrieve_enrolled_courses(db, student_id)
+        if (course.end_date < now if ended else _is_running(course, now))
+    }
+
+
+def _latest_course_first(
+    assignments: list[Assignment], courses: dict[int, Course]
+) -> list[Assignment]:
+    assignments = sorted(assignments, key=lambda a: a.id)
+    assignments.sort(key=lambda a: a.end_date, reverse=True)
+    return sorted(
+        assignments, key=lambda a: courses[a.course_id].end_date, reverse=True
+    )
 
 
 def _course_ref(course: Course) -> dict:
@@ -217,7 +254,7 @@ def get_student_dashboard(db: Session, student_id: int) -> dict:
     }
 
 
-# --- current evaluative assignments
+# --- evaluative assignments
 
 
 def _group_max_points(
@@ -321,7 +358,7 @@ def _graded_rule_groups(
 
 
 def _graded_submission(
-    db: Session, submission: Submission, max_points: float | None
+    db: Session, submission: Submission, file: dict | None, max_points: float | None
 ) -> dict:
     points = retrieve_points(db, submission.id)
     grader = (
@@ -331,6 +368,7 @@ def _graded_submission(
     return {
         "id": submission.id,
         "submitted_at": submission.submitted_at,
+        "file": file,
         "achieved_points": points.final_points if points else None,
         "achieved_points_percentage": round(ratio, 4) if ratio is not None else None,
         "graded_by": {
@@ -350,9 +388,9 @@ def _evaluative_assignment(
     course: Course,
     instructor: User | None,
     submission: Submission | None,
-    now: datetime,
+    file: dict | None,
+    status: str,
 ) -> dict:
-    status = _student_status(assignment, submission, EVALUATIVE_MODE, now)
     max_points = assignment_max_points(
         course.max_amount_of_points, assignment.percentage_of_points_in_course
     )
@@ -378,7 +416,7 @@ def _evaluative_assignment(
         points = retrieve_points(db, submission.id)
         if points and points.max_points is not None:
             item["max_points"] = max_points = points.max_points
-        item["submission"] = _graded_submission(db, submission, max_points)
+        item["submission"] = _graded_submission(db, submission, file, max_points)
         return item
 
     item["rule_groups"] = _open_rule_groups(db, assignment.id, max_points)
@@ -386,6 +424,7 @@ def _evaluative_assignment(
         {
             "id": submission.id,
             "submitted_at": submission.submitted_at,
+            "file": file,
             "achieved_points": None,
             "achieved_points_percentage": None,
             "graded_by": None,
@@ -396,37 +435,96 @@ def _evaluative_assignment(
     return item
 
 
-def get_current_evaluative_assignments(db: Session, student_id: int) -> dict:
-    """All evaluative assignments (upcoming, open, past) of the student's running courses."""
+def _latest_completed_or_latest(submissions: list[Submission]) -> Submission | None:
+    completed = [
+        s for s in submissions if s.status == SubmissionStatus.COMPLETED.value
+    ]
+    return (completed or submissions or [None])[-1]
+
+
+def _course_points(course: Course, items: list[tuple]) -> dict:
+    """Adds up the unrounded points of the course's (assignment, item, submission)s."""
+    total = Counter()
+    for assignment, item, submission in items:
+        if item["max_points"] is None:
+            return dict.fromkeys(COURSE_POINTS_FIELDS)
+        max_points = (
+            item["max_points"]
+            if course.max_amount_of_points is None
+            or assignment.percentage_of_points_in_course is None
+            else course.max_amount_of_points
+            * assignment.percentage_of_points_in_course
+            / 100
+        )
+        total["max_points"] += max_points
+        total[POINTS_FIELD_BY_STATUS[item["status"]]] += max_points
+        if item["status"] == StudentAssignmentStatus.GRADED.value:
+            total["achieved_points"] += max_points * (submission.fulfillment_ratio or 0)
+    return {field: round(total[field], 2) for field in COURSE_POINTS_FIELDS}
+
+
+def get_evaluative_assignments(db: Session, student_id: int, ended: bool) -> dict:
+    """All evaluative assignments of the student's running courses (upcoming, open,
+    past), or of those that have ended."""
     now = _now()
-    courses = {
-        course.id: course
-        for course in retrieve_enrolled_courses(db, student_id)
-        if _is_running(course, now)
-    }
+    courses = _student_courses(db, student_id, now, ended)
     mode_names = retrieve_submission_mode_names(db)
     assignments = [
         assignment
         for assignment in retrieve_assignments_for_courses(db, list(courses))
         if mode_names[assignment.submission_mode_id] == EVALUATIVE_MODE
     ]
+    if ended:
+        assignments = _latest_course_first(assignments, courses)
     submissions = _submissions_by_assignment(db, student_id, assignments)
+    with_file = retrieve_submission_ids_with_file(
+        db, student_id, [a.id for a in assignments]
+    )
     instructors = retrieve_assigned_instructors(db, student_id)
+    student = retrieve_user_by_id(db, student_id)
+
+    items = []
+    items_by_course: dict[int, list[tuple]] = {}
+    for assignment in assignments:
+        uploads = submissions.get(assignment.id, [])
+        if ended:
+            # A failed upload doesn't hide an earlier processed one.
+            submission = _latest_completed_or_latest(uploads)
+        else:
+            submission = uploads[-1] if uploads else None
+        status = _student_status(assignment, submission, EVALUATIVE_MODE, now)
+        if ended and status == StudentAssignmentStatus.IN_GRADING.value:
+            status = StudentAssignmentStatus.NOT_GRADED.value
+        file = (
+            submission_file(
+                submission, student.index, assignment.name, submission.id in with_file
+            )
+            if submission
+            else None
+        )
+        item = _evaluative_assignment(
+            db,
+            assignment,
+            courses[assignment.course_id],
+            instructors.get(assignment.course_id),
+            submission,
+            file,
+            status,
+        )
+        items.append(item)
+        items_by_course.setdefault(assignment.course_id, []).append(
+            (assignment, item, submission)
+        )
 
     return {
         "server_time": now,
         "fulfillment_scale": FULFILLMENT_SCALE,
-        "assignments": [
-            _evaluative_assignment(
-                db,
-                assignment,
-                courses[assignment.course_id],
-                instructors.get(assignment.course_id),
-                submissions[assignment.id][-1]
-                if assignment.id in submissions
-                else None,
-                now,
-            )
-            for assignment in assignments
+        "courses": [
+            {
+                **course_items[0][1]["course"],
+                "points": _course_points(courses[course_id], course_items),
+            }
+            for course_id, course_items in items_by_course.items()
         ],
+        "assignments": items,
     }

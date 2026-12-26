@@ -83,6 +83,18 @@ def _file_name(file_name: str | None, student_index: str | None, assignment_name
     return f"{student_index}-{slug}.pdf" if student_index else f"{slug}.pdf"
 
 
+def submission_file(
+    submission, student_index: str | None, assignment_name: str, has_file: bool
+) -> dict | None:
+    if not has_file:
+        return None
+    return {
+        "name": _file_name(submission.file_name, student_index, assignment_name),
+        "mime_type": PDF_MIME_TYPE,
+        "download_url": f"/submissions/{submission.id}/file",
+    }
+
+
 def _evaluation(db: Session, submission, rules: list, percentages, points) -> dict:
     ai_ratio = ai_suggested_ratio(rules, percentages)
     final_ratio = submission.fulfillment_ratio if submission.graded else None
@@ -205,13 +217,9 @@ def get_submission_evaluation(
             "id": submission.id,
             "status": submission.status,
             "submitted_at": submission.submitted_at,
-            "file": {
-                "name": _file_name(submission.file_name, student.index, assignment.name),
-                "mime_type": PDF_MIME_TYPE,
-                "download_url": f"/submissions/{submission.id}/file",
-            }
-            if has_file
-            else None,
+            "file": submission_file(
+                submission, student.index, assignment.name, has_file
+            ),
         },
         "evaluation": _evaluation(db, submission, rules, percentages, points),
         "fulfillment_scale": FULFILLMENT_SCALE,
@@ -300,16 +308,22 @@ def save_final_evaluation(
     return _evaluation(db, submission, rules, percentages, points)
 
 
-def get_submission_file(db: Session, submission_id: int, instructor_id: int):
+def get_submission_file(
+    db: Session, submission_id: int, user_id: int, role_name: str
+):
     row = retrieve_submission_file(db, submission_id)
     if not row:
         raise ApiError(404, "SUBMISSION_NOT_FOUND", "Submission not found.")
     course = retrieve_course_by_id(db, row.course_id)
     if not course:
         raise ApiError(404, "SUBMISSION_NOT_FOUND", "Submission not found.")
-    if not instructor_has_access(db, course, instructor_id) or not (
-        is_student_assigned_to_instructor(db, course.id, row.user_id, instructor_id)
-    ):
+    has_access = (
+        row.user_id == user_id
+        if role_name == "Student"
+        else instructor_has_access(db, course, user_id)
+        and is_student_assigned_to_instructor(db, course.id, row.user_id, user_id)
+    )
+    if not has_access:
         raise ApiError(
             403,
             "SUBMISSION_ACCESS_DENIED",

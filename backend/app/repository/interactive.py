@@ -26,20 +26,22 @@ def retrieve_draft(
     )
 
 
-def retrieve_draft_times(
-    db: Session, student_id: int, assignment_ids: list[int]
-) -> dict:
+def retrieve_drafts(db: Session, student_id: int, assignment_ids: list[int]) -> dict:
     if not assignment_ids:
         return {}
     rows = (
-        db.query(InteractiveDraft.assignment_id, InteractiveDraft.updated_at)
+        db.query(
+            InteractiveDraft.assignment_id,
+            InteractiveDraft.updated_at,
+            InteractiveDraft.text,
+        )
         .filter(
             InteractiveDraft.student_id == student_id,
             InteractiveDraft.assignment_id.in_(assignment_ids),
         )
         .all()
     )
-    return {assignment_id: updated_at for assignment_id, updated_at in rows}
+    return {row.assignment_id: row for row in rows}
 
 
 def _checks(db: Session, student_id: int, assignment_id: int):
@@ -69,6 +71,30 @@ def retrieve_checks(
         .order_by(InteractiveCheck.id)
         .all()
     )
+
+
+def retrieve_checks_for_assignments(
+    db: Session, student_id: int, assignment_ids: list[int]
+) -> dict[int, list[InteractiveCheck]]:
+    """Per assignment, oldest first, without the text and editor content."""
+    result: dict[int, list[InteractiveCheck]] = {}
+    if not assignment_ids:
+        return result
+    for check in (
+        db.query(InteractiveCheck)
+        .options(
+            defer(InteractiveCheck.content),
+            defer(InteractiveCheck.text),
+            defer(InteractiveCheck.rule_groups),
+        )
+        .filter(
+            InteractiveCheck.student_id == student_id,
+            InteractiveCheck.assignment_id.in_(assignment_ids),
+        )
+        .order_by(InteractiveCheck.id)
+    ):
+        result.setdefault(check.assignment_id, []).append(check)
+    return result
 
 
 def retrieve_latest_check(
